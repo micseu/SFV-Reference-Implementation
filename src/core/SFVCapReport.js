@@ -1,7 +1,13 @@
 /**
  * VQEG CAP telemetry report (pilot ``CapReport`` / ``cap_reports`` IPC).
- * Reports are event-driven: ``SFVCapReportEmitter`` emits on stall edges, video switches and
- * buffer threshold crossings, at most once per ``minIntervalS`` of session time per UE.
+ * Reports are event-driven: ``SFVCapReportEmitter`` emits on stall edges, video switches,
+ * buffer threshold crossings and when the UE starts or stops waiting for data, at most once per
+ * ``minIntervalS`` of session time per UE.
+ *
+ * Besides the playback state, a report says how much data the UE still waits for
+ * (``open_request_count``, ``outstanding_request_bytes``) and how much of the next videos is
+ * already cached (``prefetched_next_videos_s``). An L3 network controller needs these to tell a
+ * UE that is about to need data from one that has a low buffer but nothing left to fetch.
  */
 
 const EPS = 1e-8;
@@ -18,6 +24,50 @@ export function countSwipesInWindow(userEvents, timeS, windowS = 1, eps = EPS) {
       event.time > timeS - windowS &&
       event.time <= timeS + eps
   ).length;
+}
+
+// Requests that still wait for bytes. CANCELLING requests no longer count as demand.
+const OPEN_REQUEST_STATES = new Set(['CREATED', 'QUEUED', 'ACTIVE']);
+
+/**
+ * Number of open requests and the bytes they still need. Unknown sizes count as 0 bytes.
+ * @param {object[]} requests request records as returned by the request manager's ``list()``
+ */
+export function openRequestDemand(requests) {
+  let openRequestCount = 0;
+  let outstandingRequestBytes = 0;
+  for (const request of requests ?? []) {
+    if (!OPEN_REQUEST_STATES.has(request?.state)) continue;
+    openRequestCount += 1;
+    const total = request.bytesTotal ?? request.resource?.bytesTotal;
+    if (Number.isFinite(total)) {
+      outstandingRequestBytes += Math.max(0, total - (request.bytesDelivered ?? 0));
+    }
+  }
+  return { openRequestCount, outstandingRequestBytes };
+}
+
+/**
+ * Seconds of media cached for the videos after the current one in the playlist. A segment that is
+ * cached in several representations counts once.
+ * @param {{ cachedResources: object[], playlist: object[], currentVideoIndex: number }} args
+ */
+export function prefetchedNextVideosSeconds({ cachedResources, playlist, currentVideoIndex }) {
+  const upcomingVideoIds = new Set(
+    (playlist ?? []).slice((currentVideoIndex ?? 0) + 1).map(item => item.videoId)
+  );
+  const counted = new Set();
+  let seconds = 0;
+  for (const item of cachedResources ?? []) {
+    const resource = item?.resource ?? item;
+    if (resource?.resourceType !== 'media' || !upcomingVideoIds.has(resource.videoId)) continue;
+    if ((resource.mediaType ?? 'video') !== 'video') continue;
+    const key = `${resource.videoId}/${resource.segmentIndex}`;
+    if (counted.has(key) || !Number.isFinite(resource.durationS)) continue;
+    counted.add(key);
+    seconds += resource.durationS;
+  }
+  return seconds;
 }
 
 function playableBufferSeconds(playback) {
@@ -49,9 +99,22 @@ function currentVideoId(playback) {
 }
 
 /**
- * @param {{ timeS: number, playback: object, userEvents?: object[], swipeWindowS?: number }} args
+ * ``requests`` and ``cachedResources`` with ``playlist`` and ``currentVideoIndex`` are optional.
+ * Without them, the demand and prefetch fields are ``null`` (unknown), never a made-up 0.
+ * @param {{ timeS: number, playback: object, userEvents?: object[], swipeWindowS?: number,
+ *   requests?: object[] | null, cachedResources?: object[] | null, playlist?: object[] | null,
+ *   currentVideoIndex?: number | null }} args
  */
-export function buildCapReportFromSession({ timeS, playback, userEvents = [], swipeWindowS = 1 }) {
+export function buildCapReportFromSession({
+  timeS,
+  playback,
+  userEvents = [],
+  swipeWindowS = 1,
+  requests = null,
+  cachedResources = null,
+  playlist = null,
+  currentVideoIndex = null
+}) {
   if (!Number.isFinite(timeS) || timeS < 0)
     throw new TypeError('buildCapReportFromSession: invalid timeS');
   if (!playback || typeof playback !== 'object')
@@ -61,8 +124,22 @@ export function buildCapReportFromSession({ timeS, playback, userEvents = [], sw
     is_stalled: stallFlag(playback),
     playable_buffer_s: playableBufferSeconds(playback),
     current_video_id: currentVideoId(playback),
-    swipe_rate_per_s: countSwipesInWindow(userEvents, timeS, swipeWindowS)
+    swipe_rate_per_s: countSwipesInWindow(userEvents, timeS, swipeWindowS),
+    ...demandFields(requests),
+    prefetched_next_videos_s:
+      cachedResources == null || playlist == null
+        ? null
+        : prefetchedNextVideosSeconds({ cachedResources, playlist, currentVideoIndex })
   });
+}
+
+function demandFields(requests) {
+  if (requests == null) return { open_request_count: null, outstanding_request_bytes: null };
+  const { openRequestCount, outstandingRequestBytes } = openRequestDemand(requests);
+  return {
+    open_request_count: openRequestCount,
+    outstanding_request_bytes: outstandingRequestBytes
+  };
 }
 
 /**
@@ -91,7 +168,10 @@ export class SFVCapReportEmitter {
     return (
       report.is_stalled !== last.is_stalled ||
       report.current_video_id !== last.current_video_id ||
-      Math.abs(report.playable_buffer_s - last.playable_buffer_s) >= this.bufferDeltaS - EPS
+      Math.abs(report.playable_buffer_s - last.playable_buffer_s) >= this.bufferDeltaS - EPS ||
+      (report.open_request_count ?? 0) > 0 !== (last.open_request_count ?? 0) > 0 ||
+      Math.abs((report.prefetched_next_videos_s ?? 0) - (last.prefetched_next_videos_s ?? 0)) >=
+        this.bufferDeltaS - EPS
     );
   }
 

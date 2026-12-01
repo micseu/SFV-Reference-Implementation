@@ -3,7 +3,9 @@ import assert from 'node:assert/strict';
 import {
   DEFAULT_CAP_BUFFER_DELTA_S,
   SFVCapReportEmitter,
-  buildCapReportFromSession
+  buildCapReportFromSession,
+  openRequestDemand,
+  prefetchedNextVideosSeconds
 } from '../src/core/SFVCapReport.js';
 import { SFVSimulationController } from '../src/simulation/SFVSimulationController.js';
 import { SFVCurrentVideoRule } from '../src/rules/SFVCurrentVideoRule.js';
@@ -34,6 +36,61 @@ test('buildCapReportFromSession matches pilot co-sim snapshot fields', () => {
   assert.equal(snapshot.playable_buffer_s, 3);
   assert.equal(snapshot.current_video_id, 'v1');
   assert.equal(snapshot.swipe_rate_per_s, 1);
+  assert.equal(snapshot.open_request_count, null);
+  assert.equal(snapshot.outstanding_request_bytes, null);
+  assert.equal(snapshot.prefetched_next_videos_s, null);
+});
+
+test('openRequestDemand counts open requests and their missing bytes only', () => {
+  const demand = openRequestDemand([
+    { state: 'ACTIVE', bytesTotal: 1000, bytesDelivered: 400 },
+    { state: 'QUEUED', bytesTotal: 500, bytesDelivered: 0 },
+    { state: 'CANCELLING', bytesTotal: 800, bytesDelivered: 100 },
+    { state: 'COMPLETED', bytesTotal: 700, bytesDelivered: 700 },
+    { state: 'CREATED', resource: { bytesTotal: 300 } }
+  ]);
+  assert.deepEqual(demand, { openRequestCount: 3, outstandingRequestBytes: 1400 });
+});
+
+test('prefetchedNextVideosSeconds sums cached video segments of later playlist items', () => {
+  const media = (videoId, segmentIndex, representationId = 'r0', durationS = 2) => ({
+    resource: {
+      resourceType: 'media',
+      mediaType: 'video',
+      videoId,
+      segmentIndex,
+      representationId,
+      durationS
+    }
+  });
+  const seconds = prefetchedNextVideosSeconds({
+    cachedResources: [
+      media('v1', 0),
+      media('v2', 0),
+      media('v2', 0, 'r1'),
+      media('v2', 1),
+      media('v3', 0, 'r0', 1.5),
+      { resource: { resourceType: 'init', videoId: 'v3' } }
+    ],
+    playlist: [{ videoId: 'v1' }, { videoId: 'v2' }, { videoId: 'v3' }],
+    currentVideoIndex: 0
+  });
+  assert.equal(seconds, 5.5);
+});
+
+test('emitter emits when a UE starts or stops waiting for data, not on byte progress', () => {
+  const emitter = new SFVCapReportEmitter();
+  const withDemand = (timeS, open, bytes, prefetchedS = 0) => ({
+    ...report(timeS),
+    open_request_count: open,
+    outstanding_request_bytes: bytes,
+    prefetched_next_videos_s: prefetchedS
+  });
+  assert.ok(emitter.poll(withDemand(0, 0, 0)));
+  assert.equal(emitter.poll(withDemand(1, 1, 5000))?.open_request_count, 1);
+  assert.equal(emitter.poll(withDemand(2, 1, 1000)), null);
+  assert.equal(emitter.poll(withDemand(3, 0, 0))?.open_request_count, 0);
+  assert.equal(emitter.poll(withDemand(4, 0, 0, 2))?.prefetched_next_videos_s, 2);
 });
 
 test('emitter emits first report and ignores steady state', () => {
@@ -90,6 +147,9 @@ test('SFVSimulationController.drainCapReports emits once until state changes', (
   assert.equal(rest.length, 0);
   assert.equal(first.current_video_id, 'v1');
   assert.equal(typeof first.playable_buffer_s, 'number');
+  assert.equal(typeof first.open_request_count, 'number');
+  assert.equal(typeof first.outstanding_request_bytes, 'number');
+  assert.equal(first.prefetched_next_videos_s, 0);
   assert.deepEqual(controller.drainCapReports(0.02), []);
   // Deprecated snapshot API still answers on every call and does not consume pending state.
   assert.equal(controller.buildCapReport(0.03).current_video_id, 'v1');

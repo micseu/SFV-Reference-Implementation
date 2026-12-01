@@ -154,7 +154,15 @@ export class SFVBrowserController {
   /** Pending VQEG CAP reports (0 or 1) since the last drain; see ``SFVCapReportEmitter``. */
   drainCapReports(timeS = this.time(), { final = false } = {}) {
     const report = this.capEmitter.poll(
-      buildCapReportFromSession({ timeS, playback: this.playback, userEvents: this.userEvents }),
+      buildCapReportFromSession({
+        timeS,
+        playback: this.playback,
+        userEvents: this.userEvents,
+        requests: this.requestManager.list(),
+        cachedResources: this.store.list(),
+        playlist: this.playlist,
+        currentVideoIndex: this.currentVideoIndex
+      }),
       { force: final }
     );
     return report == null ? [] : [report];

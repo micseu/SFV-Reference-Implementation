@@ -79,4 +79,17 @@ A non-final step is answered with the network actions to execute before the next
 
 The final step is answered with `{"type": "player_step_result", "actions": [], "result": {...}}`, where `result.sessions` holds the session record of each UE. Requests still open at that point are recorded as cancelled.
 
-`cap_reports` is answered with `{"type": "cap_reports", "reports": {"0": {...}}}`. A UE appears only when `drainCapReports` has a report due: on a stall edge, a video switch or a buffer change of at least 1.0 s, at most once per second of session time. After the final step the rate limit does not apply, so the terminal state is always reported.
+`cap_reports` is answered with `{"type": "cap_reports", "reports": {"0": {...}}}`. A UE appears only when `drainCapReports` has a report due: on a stall edge, a video switch, a change of the playable buffer or of the prefetched next videos by at least 1.0 s, or when the UE starts or stops waiting for data, at most once per second of session time. After the final step the rate limit does not apply, so the terminal state is always reported.
+
+Each report has these fields:
+
+- `time_s`: session time of the report
+- `is_stalled`: whether playback is stalled
+- `playable_buffer_s`: buffered seconds of the current video ahead of the playback position
+- `current_video_id`: the video on screen
+- `swipe_rate_per_s`: swipes in the last second
+- `open_request_count`: requests created, queued or active, that is, still waiting for bytes
+- `outstanding_request_bytes`: bytes these requests still need
+- `prefetched_next_videos_s`: seconds of video cached for the videos after the current one in the playlist; a segment cached in several representations counts once
+
+The last three tell an L3 network controller whether a UE with a low buffer actually waits for data.
