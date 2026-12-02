@@ -157,6 +157,7 @@ export class SFVBrowserController {
       buildCapReportFromSession({
         timeS,
         playback: this.playback,
+        playbackStarted: this.startedVideos.has(this.playback.videoId),
         userEvents: this.userEvents,
         requests: this.requestManager.list(),
         cachedResources: this.store.list(),

@@ -84,7 +84,8 @@ The final step is answered with `{"type": "player_step_result", "actions": [], "
 Each report has these fields:
 
 - `time_s`: session time of the report
-- `is_stalled`: whether playback is stalled
+- `is_stalled`: whether playback waits for data, also before the first frame of a video
+- `is_starting_up`: whether the current video waits for its first frame; with `is_stalled` it tells a video start from a real stall (`null` if the player does not track it)
 - `playable_buffer_s`: buffered seconds of the current video ahead of the playback position
 - `current_video_id`: the video on screen
 - `swipe_rate_per_s`: swipes in the last second

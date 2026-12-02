@@ -41,6 +41,20 @@ test('buildCapReportFromSession matches pilot co-sim snapshot fields', () => {
   assert.equal(snapshot.prefetched_next_videos_s, null);
 });
 
+test('buildCapReportFromSession tells a video start from a stall', () => {
+  const build = (playback, extra = {}) =>
+    buildCapReportFromSession({
+      timeS: 1,
+      playback: { videoId: 'v1', positionS: 0, ...playback },
+      ...extra
+    });
+  assert.equal(build({ stalled: true, started: false }).is_starting_up, true);
+  assert.equal(build({ stalled: true, started: true }).is_starting_up, false);
+  assert.equal(build({ stalled: false, started: true }).is_starting_up, false);
+  assert.equal(build({ stalled: true }, { playbackStarted: false }).is_starting_up, true);
+  assert.equal(build({ stalled: true }).is_starting_up, null, 'unknown without a start flag');
+});
+
 test('openRequestDemand counts open requests and their missing bytes only', () => {
   const demand = openRequestDemand([
     { state: 'ACTIVE', bytesTotal: 1000, bytesDelivered: 400 },
@@ -150,6 +164,8 @@ test('SFVSimulationController.drainCapReports emits once until state changes', (
   assert.equal(typeof first.open_request_count, 'number');
   assert.equal(typeof first.outstanding_request_bytes, 'number');
   assert.equal(first.prefetched_next_videos_s, 0);
+  assert.equal(first.is_stalled, true);
+  assert.equal(first.is_starting_up, true, 'no frame yet, so the stall is the video start');
   assert.deepEqual(controller.drainCapReports(0.02), []);
   // Deprecated snapshot API still answers on every call and does not consume pending state.
   assert.equal(controller.buildCapReport(0.03).current_video_id, 'v1');
@@ -200,8 +216,8 @@ test('SFVSimulationController.drainCapReports reports an induced stall within th
     drains++;
   }
   assert.ok(
-    reports.some(r => r.is_stalled),
-    'expected at least one stalled CAP report'
+    reports.some(r => r.is_stalled && !r.is_starting_up),
+    'expected at least one CAP report of a stall after the video started'
   );
   assert.ok(reports.length < drains / 5, `${reports.length} reports for ${drains} drains`);
   for (let i = 1; i < reports.length; i++) {

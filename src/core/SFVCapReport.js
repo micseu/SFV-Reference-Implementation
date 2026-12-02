@@ -4,6 +4,9 @@
  * buffer threshold crossings and when the UE starts or stops waiting for data, at most once per
  * ``minIntervalS`` of session time per UE.
  *
+ * ``is_stalled`` is true whenever playback waits for data, also before the first frame of a video.
+ * ``is_starting_up`` tells the two apart: it is true only while the current video has not started.
+ *
  * Besides the playback state, a report says how much data the UE still waits for
  * (``open_request_count``, ``outstanding_request_bytes``) and how much of the next videos is
  * already cached (``prefetched_next_videos_s``). An L3 network controller needs these to tell a
@@ -89,6 +92,17 @@ function stallFlag(playback) {
   return false;
 }
 
+// True while the current video waits for its first frame; null if the playback does not say
+function startupFlag(playback, playbackStarted) {
+  if (typeof playbackStarted === 'boolean') return !playbackStarted;
+  if (typeof playback.started === 'boolean') return !playback.started;
+  if (typeof playback.snapshot === 'function') {
+    const started = playback.snapshot().started;
+    if (typeof started === 'boolean') return !started;
+  }
+  return null;
+}
+
 function currentVideoId(playback) {
   if (playback.videoId != null && playback.videoId !== '') return String(playback.videoId);
   if (typeof playback.snapshot === 'function') {
@@ -101,13 +115,16 @@ function currentVideoId(playback) {
 /**
  * ``requests`` and ``cachedResources`` with ``playlist`` and ``currentVideoIndex`` are optional.
  * Without them, the demand and prefetch fields are ``null`` (unknown), never a made-up 0.
- * @param {{ timeS: number, playback: object, userEvents?: object[], swipeWindowS?: number,
- *   requests?: object[] | null, cachedResources?: object[] | null, playlist?: object[] | null,
+ * ``playbackStarted`` overrides ``playback.started`` for players that track it elsewhere.
+ * @param {{ timeS: number, playback: object, playbackStarted?: boolean | null,
+ *   userEvents?: object[], swipeWindowS?: number, requests?: object[] | null,
+ *   cachedResources?: object[] | null, playlist?: object[] | null,
  *   currentVideoIndex?: number | null }} args
  */
 export function buildCapReportFromSession({
   timeS,
   playback,
+  playbackStarted = null,
   userEvents = [],
   swipeWindowS = 1,
   requests = null,
@@ -122,6 +139,7 @@ export function buildCapReportFromSession({
   return Object.freeze({
     time_s: timeS,
     is_stalled: stallFlag(playback),
+    is_starting_up: stallFlag(playback) ? startupFlag(playback, playbackStarted) : false,
     playable_buffer_s: playableBufferSeconds(playback),
     current_video_id: currentVideoId(playback),
     swipe_rate_per_s: countSwipesInWindow(userEvents, timeS, swipeWindowS),
