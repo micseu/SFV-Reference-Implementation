@@ -157,16 +157,23 @@ test('SFVSimulationController.drainCapReports emits once until state changes', (
 });
 
 test('SFVSimulationController.drainCapReports reports an induced stall within the rate limit', () => {
+  // 1 s segments at 4 Mbit/s over a 2 Mbit/s link: playback starts, then stalls again
   const segments = Array.from({ length: 6 }, (_, index) => ({
     index,
     startS: index,
-    durationS: 1
+    durationS: 1,
+    bytes: 500000
   }));
   const dataset = {
     videos: [
       {
         videoId: 'v1',
-        representations: { video: [{ id: 'r0', bitrateKbps: 4000, segments }] }
+        manifestBytes: 2000,
+        durationS: 6,
+        segmentDurationS: 1,
+        representations: {
+          video: [{ id: 'r0', bitrateKbps: 4000, initBytes: 800, segments }]
+        }
       }
     ]
   };
