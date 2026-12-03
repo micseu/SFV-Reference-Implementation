@@ -61,6 +61,13 @@ test('harness submits requests, consumes completions and returns session results
   assert.throws(() => harness.onStep(step(4)), /already finished/);
 });
 
+test('session record carries the signaling level of the run', () => {
+  const harness = createHarness({ signaling_level: 'L3' });
+  harness.onStep(step(0));
+  const final = harness.onStep({ time_s: 4, events: [], is_final: true });
+  assert.equal(final.result.sessions[0].result.sessionRecord.signaling_level, 'L3');
+});
+
 test('harness rejects invalid step sequences', () => {
   assert.throws(() => createHarness().onStep(step(0.5)), /must be t=0/);
   const harness = createHarness();

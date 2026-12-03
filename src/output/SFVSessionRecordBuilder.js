@@ -139,7 +139,7 @@ export class SFVSessionRecordBuilder {
       ue_id: config.ueId ?? null,
       condition: config.condition ?? 'synthetic',
       network_backend: config.networkBackend ?? 'constant_rate',
-      signaling_level: 'L0',
+      signaling_level: config.signalingLevel ?? 'L0',
       player_behavior: config.playerBehavior,
       swipe_profile: config.swipeProfile ?? config.userModel?.type ?? 'scripted',
       user_model: config.userModel ? structuredClone(config.userModel) : null,
