@@ -322,7 +322,15 @@ export class SFVSimulationController {
    */
   drainCapReports(timeS = this.clock.now(), { final = false } = {}) {
     const report = this.capEmitter.poll(
-      buildCapReportFromSession({ timeS, playback: this.playback, userEvents: this.userEvents }),
+      buildCapReportFromSession({
+        timeS,
+        playback: this.playback,
+        userEvents: this.userEvents,
+        requests: this.requestManager.list(),
+        cachedResources: this.store.list(),
+        playlist: this.playlist,
+        currentVideoIndex: this.currentVideoIndex
+      }),
       { force: final }
     );
     return report == null ? [] : [report];
