@@ -123,6 +123,18 @@ test('emitter emits on stall edges and video switches', () => {
   assert.equal(emitter.poll(report(4.5, { videoId: 'v2' }))?.current_video_id, 'v2');
 });
 
+test('emitter emits when a video start turns into a stall', () => {
+  const emitter = new SFVCapReportEmitter();
+  const stalled = (timeS, startingUp) => ({
+    ...report(timeS, { stalled: true, bufferS: 0 }),
+    open_request_count: 1,
+    is_starting_up: startingUp
+  });
+  assert.ok(emitter.poll(stalled(0, true)));
+  assert.equal(emitter.poll(stalled(0.5, false)), null, 'rate limit still applies');
+  assert.equal(emitter.poll(stalled(1, false))?.is_starting_up, false);
+});
+
 test('emitter rate-limits to one report per second and coalesces suppressed changes', () => {
   const emitter = new SFVCapReportEmitter();
   emitter.poll(report(0));

@@ -183,11 +183,14 @@ export class SFVCapReportEmitter {
   hasTransition(report) {
     const last = this.lastReport;
     if (last == null) return true;
+    const hasOpenRequests = (report.open_request_count ?? 0) > 0;
+    const hadOpenRequests = (last.open_request_count ?? 0) > 0;
     return (
       report.is_stalled !== last.is_stalled ||
+      report.is_starting_up !== last.is_starting_up ||
       report.current_video_id !== last.current_video_id ||
       Math.abs(report.playable_buffer_s - last.playable_buffer_s) >= this.bufferDeltaS - EPS ||
-      (report.open_request_count ?? 0) > 0 !== (last.open_request_count ?? 0) > 0 ||
+      hasOpenRequests !== hadOpenRequests ||
       Math.abs((report.prefetched_next_videos_s ?? 0) - (last.prefetched_next_videos_s ?? 0)) >=
         this.bufferDeltaS - EPS
     );
