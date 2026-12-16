@@ -81,11 +81,14 @@ test('direct and persistent host produce identical action batch', { timeout: 150
     playback: { videoId: 'v1', positionS: 0, bufferedSegments: [], bufferRanges: [] },
     networkHistory: [],
     userHistory: [],
-    playbackHistory: []
+    playbackHistory: [],
+    cspFields: { updated_at_s: 0, plan_downlink_mbps: 0.4 }
   });
   const direct = new SFVCurrentVideoRule();
   direct.reset({}, 1);
   const expected = direct.getSwitchRequest(context);
+  // The plan cap shows up in the reason, so the host only matches if it received the CSP fields.
+  assert.match(expected.reason, /planCapKbps=360/);
   // URL.pathname is not a usable Windows filesystem path (e.g. /C:/...).
   const hostPath = fileURLToPath(new URL('../src/rulehost/SFVRuleHost.js', import.meta.url));
   const proc = spawn(process.execPath, [hostPath], { stdio: ['pipe', 'pipe', 'pipe'] });

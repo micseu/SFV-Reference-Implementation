@@ -1,3 +1,4 @@
+/** Apply scheduling defaults. `maxConcurrentRequests: null` means unlimited, as in JSON experiments. */
 export function normalizeSchedulingConfig(scheduling = {}) {
   const normalized = {
     requestProgress: false,
@@ -5,6 +6,8 @@ export function normalizeSchedulingConfig(scheduling = {}) {
     maxConcurrentRequests: Infinity,
     ...scheduling
   };
+  // JSON cannot express Infinity, so experiment files use null for "no limit".
+  normalized.maxConcurrentRequests ??= Infinity;
   if (typeof normalized.swipeCancellation !== 'boolean') {
     throw new TypeError('scheduling.swipeCancellation must be true or false');
   }
