@@ -4,7 +4,8 @@
 
 Install Git, Node.js 20+ and npm. For real browser playback also install a
 supported browser and obtain the exact upstream dash.js source separately.
-The simulator and its tests do **not** require dash.js to be built.
+The simulator and its tests do **not** require dash.js to be built. With only
+Docker installed, use the [Docker](#docker) instructions instead.
 
 ```sh
 # From SFV-Reference-Implementation/
@@ -80,14 +81,55 @@ SFV_HOST=0.0.0.0 PORT=9000 SFV_BASE_PATH=/sfv npm run serve:browser
 
 In PowerShell set them first, e.g. `$env:SFV_BASE_PATH = '/sfv'`.
 
-### Docker
+## Docker
+
+### Browser player
+
+The `Dockerfile` builds a self-contained image of the browser player. Its first
+stage fetches dash.js commit `b1bde9f…`, applies
+`patches/dashjs-b1bde9f-CONSOLIDATED.patch`, verifies it and builds the bundle;
+the second stage contains only the web server, `src/`, the DASH fixtures and
+the bundle with its dash.js licenses. Building needs network access to Docker
+Hub, GitHub and the npm registry and takes a few minutes the first time.
+
+```sh
+# From SFV-Reference-Implementation/
+docker build -t sfv-browser .
+docker run --rm -p 127.0.0.1:8080:8080 sfv-browser
+# SFV browser demo: http://0.0.0.0:8080/  (open http://127.0.0.1:8080/ on the host)
+```
+
+Then continue in the browser as described above: paste
+`web/public/experiment-example.json` into **Enter Configuration**, start an
+experiment and export **Full Session JSON**. Stop the container with Ctrl+C.
+The image reports itself healthy once `/__sfv/clock` answers
+(`docker ps` shows the status).
 
 The image sets `SFV_HOST=0.0.0.0`, `PORT=8080` and `NODE_ENV=production`;
 override any variable with `docker run -e`, e.g.
-`docker run --rm -p 127.0.0.1:8080:8080 -e SFV_BASE_PATH=/sfv sfv-browser`.
+`docker run --rm -p 127.0.0.1:8080:8080 -e SFV_BASE_PATH=/sfv sfv-browser`
+(then open http://127.0.0.1:8080/sfv/). Publishing the port on `127.0.0.1`
+keeps the unauthenticated control endpoints off other machines; drop the
+address only on trusted networks.
+
 Build arguments (`docker build --build-arg`): `NODE_VERSION` (default `22`) and
 `DASHJS_COMMIT` (default: the pinned `b1bde9f…`; the SFV patch only applies to
 that commit).
+
+### Simulator and tests in a container
+
+The image above contains only the player. To run the simulator and the test
+suite without installing Node.js, use the official Node.js image on the
+working tree; results are written to `out/` on the host:
+
+```sh
+# Linux/macOS, from SFV-Reference-Implementation/
+docker run --rm -v "$PWD":/work -w /work -u "$(id -u):$(id -g)" \
+  -e npm_config_cache=/tmp/npm-cache node:22-bookworm-slim \
+  sh -c "npm ci && npm run verify && npm run simulate:causal"
+```
+
+In PowerShell use `-v "${PWD}:/work"` and omit the `-u` option.
 
 ## Replay commands
 

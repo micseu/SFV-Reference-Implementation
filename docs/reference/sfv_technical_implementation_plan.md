@@ -43,8 +43,8 @@ repeatability passed for the tested scenarios. Repeat corrected B2 quality
 validation using three complete browser recordings; do not infer success from
 an earlier summary alone.
 
-Before broader distribution, audit fixture-media provenance, dash.js-derived
-patch rights and source licenses. Extend actual-browser and cross-platform
+Fixture-media provenance and dash.js patch licensing are documented in
+`fixtures/README.md` and `patches/README.md`. Extend actual-browser and cross-platform
 coverage where required, and investigate request/observation timing differences
 without tuning the generic simulator to one recorded browser run. Keep
 `main` working and record each future logical change in a focused commit.
