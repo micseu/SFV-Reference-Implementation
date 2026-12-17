@@ -3,8 +3,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { SFVSimulationRunner } from '../src/simulation/SFVSimulationRunner.js';
-import { SFVCurrentVideoRule } from '../src/rules/SFVCurrentVideoRule.js';
-import { SFVMultiVideoPrefetchRule } from '../src/rules/SFVMultiVideoPrefetchRule.js';
+import { getRule } from '../src/rules/registry.js';
 import {
   validateExperimentSpec,
   loadAndResolveDataset,
@@ -69,7 +68,7 @@ export function runExperiment(inputSpec, outputDirectory, { sourcePath = null } 
   const spec = resolveTraceFiles(validated, baseDirectory);
   const content = loadAndResolveDataset(spec, { defaultDatasetPath, baseDirectory });
   const sessions = spec.sessions.map(session => {
-    const Rule = session.abr.name === 'current' ? SFVCurrentVideoRule : SFVMultiVideoPrefetchRule;
+    const Rule = getRule(session.abr.name);
     const config = {
       ...(session.config ?? {}),
       rule: structuredClone(session.abr.config ?? session.config?.rule ?? {})
@@ -193,7 +192,12 @@ export function runExperiment(inputSpec, outputDirectory, { sourcePath = null } 
   };
   writeJson('summary.json', summary);
   writeJson('experiment-manifest.json', manifest);
-  return { summary, manifest, resolvedConfig };
+  return {
+    summary,
+    manifest,
+    resolvedConfig,
+    drawnSessionTimings: runner.drawnSessionTimings
+  };
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
@@ -205,6 +209,22 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     try {
       const spec = JSON.parse(fs.readFileSync(specPath, 'utf8'));
       const result = runExperiment(spec, outputDirectory, { sourcePath: specPath });
+      const seconds = value => value.toFixed(2);
+      for (const drawn of result.drawnSessionTimings) {
+        const parts = [];
+        if (drawn.startTimeS !== undefined)
+          parts.push(
+            `start ${seconds(drawn.startTimeS)} s from [${drawn.startWindowS.map(seconds).join(', ')}]`
+          );
+        if (drawn.durationS !== undefined)
+          parts.push(
+            `duration ${seconds(drawn.durationS)} s from [${drawn.durationRangeS.map(seconds).join(', ')}]`
+          );
+        // stderr, so that stdout stays plain JSON.
+        console.error(
+          `sessions[${drawn.index}]: not set, drawn from the seed: ${parts.join('; ')}`
+        );
+      }
       console.log(JSON.stringify(result.summary, null, 2));
     } catch (error) {
       console.error(error.stack ?? String(error));

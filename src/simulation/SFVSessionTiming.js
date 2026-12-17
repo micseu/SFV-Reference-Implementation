@@ -1,3 +1,7 @@
+import { PARAMETER_DEFAULTS } from '../core/SFVParameters.js';
+
+const DEFAULTS = PARAMETER_DEFAULTS.session;
+
 /**
  * Resolve UE-local session lifecycle on the shared experiment clock.
  * Timing randomness is independent of rule and network randomness.
@@ -67,7 +71,7 @@ export function resolveSessionTiming(config = {}) {
     );
   }
   const timingSeed = hash(
-    `${config.seed ?? 1}|${config.ueId ?? 0}|${config.sessionId ?? ''}|session-timing`
+    `${config.seed ?? DEFAULTS.seed}|${config.ueId ?? 0}|${config.sessionId ?? ''}|session-timing`
   );
   const startTimeS =
     config.sessionStartWindowS !== undefined
@@ -75,7 +79,7 @@ export function resolveSessionTiming(config = {}) {
           const [min, max] = range(config.sessionStartWindowS, 'sessionStartWindowS');
           return min + (max - min) * random01(timingSeed);
         })()
-      : positive(config.sessionStartTimeS ?? 0, 'sessionStartTimeS', true);
+      : positive(config.sessionStartTimeS ?? DEFAULTS.sessionStartTimeS, 'sessionStartTimeS', true);
   let endTimeS = Infinity;
   let endMode = 'experiment_cutoff';
   if (config.sessionEndTimeS !== undefined && config.sessionEndTimeS !== null) {

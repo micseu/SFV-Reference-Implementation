@@ -13,10 +13,12 @@
  * UE that is about to need data from one that has a low buffer but nothing left to fetch.
  */
 
+import { PARAMETER_DEFAULTS } from './SFVParameters.js';
+
 const EPS = 1e-8;
 
-export const DEFAULT_CAP_BUFFER_DELTA_S = 1.0;
-export const DEFAULT_CAP_MIN_INTERVAL_S = 1.0;
+export const DEFAULT_CAP_BUFFER_DELTA_S = PARAMETER_DEFAULTS.capReport.bufferDeltaS;
+export const DEFAULT_CAP_MIN_INTERVAL_S = PARAMETER_DEFAULTS.capReport.minIntervalS;
 
 export function countSwipesInWindow(userEvents, timeS, windowS = 1, eps = EPS) {
   if (!Array.isArray(userEvents)) return 0;
@@ -40,7 +42,8 @@ export function openRequestDemand(requests) {
   let openRequestCount = 0;
   let outstandingRequestBytes = 0;
   for (const request of requests ?? []) {
-    if (!OPEN_REQUEST_STATES.has(request?.state)) continue;
+    // A failed resource that waits before its next request needs no capacity yet.
+    if (!OPEN_REQUEST_STATES.has(request?.state) || request.failureBackoff) continue;
     openRequestCount += 1;
     const total = request.bytesTotal ?? request.resource?.bytesTotal;
     if (Number.isFinite(total)) {

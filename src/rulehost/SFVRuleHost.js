@@ -1,9 +1,7 @@
 #!/usr/bin/env node
 import readline from 'node:readline';
-import { SFVCurrentVideoRule } from '../rules/SFVCurrentVideoRule.js';
-import { SFVMultiVideoPrefetchRule } from '../rules/SFVMultiVideoPrefetchRule.js';
+import { getRule } from '../rules/registry.js';
 import { contextFromSnapshot } from './contextFromSnapshot.js';
-const rules = { current: SFVCurrentVideoRule, prefetch: SFVMultiVideoPrefetchRule };
 let rule = null;
 const rl = readline.createInterface({ input: process.stdin, crlfDelay: Infinity });
 for await (const line of rl) {
@@ -12,9 +10,8 @@ for await (const line of rl) {
     msg = JSON.parse(line);
     let result;
     if (msg.type === 'initialize') {
-      const C = rules[msg.rule];
-      if (!C) throw new Error(`Unknown rule ${msg.rule}`);
-      rule = new C();
+      const Rule = getRule(msg.rule);
+      rule = new Rule();
       rule.reset(msg.config ?? {}, msg.seed ?? 1);
       result = { ok: true };
     } else if (msg.type === 'decide') {

@@ -1,11 +1,11 @@
 import { SFVBrowserController } from './src/dashjs/SFVBrowserController.js';
-import { SFVCurrentVideoRule } from './src/rules/SFVCurrentVideoRule.js';
-import { SFVMultiVideoPrefetchRule } from './src/rules/SFVMultiVideoPrefetchRule.js';
+import { getRule } from './src/rules/registry.js';
 import { SFVBrowserUserAutomation } from './src/browser/SFVBrowserUserAutomation.js';
 import {
   validateBrowserExperimentConfig,
   parseBrowserExperimentConfig,
-  resolveBrowserNetworkProfile
+  resolveBrowserNetworkProfile,
+  resolveBrowserSession
 } from './src/browser/SFVBrowserExperimentConfig.js';
 import {
   buildCompactEventLog,
@@ -163,8 +163,31 @@ function readProfile(id) {
   const value = $(id).value.trim();
   return value ? JSON.parse(value) : null;
 }
-function readManualConfiguration() {
-  return validateBrowserExperimentConfig({
+const SESSION_SETTINGS = [
+  'userModel',
+  'maxTimeS',
+  'sessionStartTimeS',
+  'sessionStartWindowS',
+  'sessionEndTimeS',
+  'sessionDurationS',
+  'sessionDurationRangeS'
+];
+/** The automation field holds session settings, or only a user model (recognized by its type). */
+function readSessionSettings() {
+  const value = readProfile('userprofile');
+  if (value === null) return {};
+  if (value.type !== undefined) return { userModel: value };
+  for (const key of Object.keys(value))
+    if (!SESSION_SETTINGS.includes(key))
+      throw new TypeError(`User automation: ${key} is not supported here`);
+  return value;
+}
+function readOptionalNumber(id) {
+  const value = $(id).value.trim();
+  return value ? Number(value) : null;
+}
+function readManualConfiguration(onWarning = message => report(`Note: ${message}`)) {
+  const config = {
     schemaVersion: 1,
     experimentId: 'browser-manual',
     seed: 1,
@@ -177,43 +200,52 @@ function readManualConfiguration() {
       }
     },
     playlist: ['v1', 'v2', 'v3'],
-    userModel: readProfile('userprofile'),
+    // A person ends a manual session, so there is no time limit unless one is set.
+    maxTimeS: null,
+    ...readSessionSettings(),
+    // A blank field means no emulation.
     network: readProfile('networkprofile'),
-    cache: { maxBytes: $('cachebytes').value.trim() ? Number($('cachebytes').value) : null },
-    scheduling: { swipeCancellation: true, maxConcurrentRequests: Number($('maxrequests').value) },
+    cache: { maxBytes: readOptionalNumber('cachebytes') },
+    scheduling: {
+      swipeCancellation: true,
+      maxConcurrentRequests: readOptionalNumber('maxrequests')
+    },
     diagnostics: { abrDecisions: $('abrdiagnostics').checked },
-    requestRetry: { maxRetries: Number($('retries').value), delayMs: 250 }
-  });
+    requestRetry: { maxRetries: Number($('retries').value) }
+  };
+  return validateBrowserExperimentConfig(config, { onWarning });
 }
 async function configureNetwork(profile) {
   const response = await fetch(appUrl('__sfv/emulation'), {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
-    body: JSON.stringify(profile ?? { enabled: false })
+    // `faults` select requests by media resource; the request manager applies them.
+    body: JSON.stringify(profile ? { ...profile, faults: undefined } : { enabled: false })
   });
   const result = await response.json();
   if (!response.ok)
     throw new Error(result.error ?? `Network configuration failed: HTTP ${response.status}`);
   return result;
 }
-async function finish() {
+/** `simulation_cutoff` means maxTimeS ended the run, as in the simulator. */
+async function finish(terminationReason = 'session_end') {
   lastAutomationSnapshot = automation?.snapshot() ?? lastAutomationSnapshot;
   automation?.stop();
   automation = null;
   if (controller && !controller.stopped) {
     $('swipe').disabled = true;
     $('export').disabled = true;
-    lastResult = await controller.stopAndDrain();
+    lastResult = await controller.stopAndDrain({ terminationReason });
     $('export').disabled = false;
     report(
-      `Session ended. Terminal request states settled: ${lastResult.requestTerminationSettled}. Export is available.`
+      `Session ended (${terminationReason}). Terminal request states settled: ${lastResult.requestTerminationSettled}. Export is available.`
     );
   }
   stopEventLogRefresh();
   await refreshEventLog();
 }
 /** Both launch buttons use this exact runtime path. Only the configuration source differs. */
-async function startExperiment(config, source) {
+async function startExperiment(config, source, warnings = []) {
   // Validation has already completed before this function is entered.
   if (launchInProgress) {
     report('A session is already being prepared.');
@@ -247,15 +279,19 @@ async function startExperiment(config, source) {
     $('enable-playback').hidden = true;
     $('swipe').disabled = true;
     $('export').disabled = true;
+    for (const message of warnings) report(`Note: ${message}`);
+    const session = resolveBrowserSession(config);
+    const resolvedNetwork = resolveBrowserNetworkProfile(config);
     experimentProfile = {
       source,
       configuration: structuredClone(config),
       userModel: config.userModel,
       network: config.network,
-      resolvedNetwork: resolveBrowserNetworkProfile(config)
+      resolvedNetwork,
+      resolvedSession: session
     };
-    const rule =
-      config.abr.name === 'current' ? new SFVCurrentVideoRule() : new SFVMultiVideoPrefetchRule();
+    const Rule = getRule(config.abr.name);
+    const rule = new Rule();
     const playlist = config.playlist.map(item => ({
       videoId: item.videoId,
       manifestUrl: new URL(
@@ -284,6 +320,7 @@ async function startExperiment(config, source) {
     report(
       `Session cache isolation: HTTP cache bypass enabled; removed ${lastCacheIsolation.deletedEntries} SFV CacheStorage entries.`
     );
+    const { abr, network: _network, playlist: _playlist, ...sessionConfig } = config;
     controller = new SFVBrowserController({
       dashjs,
       parseDashManifest,
@@ -291,16 +328,10 @@ async function startExperiment(config, source) {
       playlist,
       rule,
       config: {
-        experimentId: config.experimentId,
-        seed: config.seed,
-        cache: { maxBytes: config.cache.maxBytes ?? Infinity },
-        rule: config.abr.config,
-        scheduling: {
-          ...config.scheduling,
-          maxConcurrentRequests: config.scheduling.maxConcurrentRequests || Infinity
-        },
-        requestRetry: config.requestRetry,
-        diagnostics: config.diagnostics
+        ...sessionConfig,
+        rule: abr.config,
+        faults: resolvedNetwork?.faults,
+        resolvedSwipeTimesS: session.swipeTimesS
       },
       onError: error => report(`ERROR ${error.message}`),
       onAutoplayBlocked: videoId => {
@@ -314,24 +345,31 @@ async function startExperiment(config, source) {
     });
     lastResult = null;
     const model = config.userModel;
-    const startDelayS = SFVBrowserUserAutomation.resolveStartDelay(
-      model,
-      model?.seed ?? config.seed
-    );
+    const automated = model !== null || session.durationS !== null || session.startTimeS > 0;
+    // As in the simulator, the capacity trace runs on the experiment clock: it starts now, also
+    // when the session itself starts later.
+    try {
+      await synchronizeClock({ samples: 5, force: true });
+    } catch (error) {
+      report(
+        `Clock synchronization unavailable: ${error.message}; network event alignment disabled.`
+      );
+    }
+    const snapshot = await configureNetwork(resolvedNetwork);
     const runStartS = performance.now() / 1000;
-    const begin = async () => {
+    lastNetworkSnapshot = snapshot.profile ? snapshot : null;
+    report(
+      resolvedNetwork
+        ? `Network emulation: ${
+            resolvedNetwork.capacityTrace
+              ? `capacity trace with ${resolvedNetwork.capacityTrace.length} entries`
+              : `${resolvedNetwork.capacityMbps} Mbit/s`
+          }, ${resolvedNetwork.latencyMs} ms latency.`
+        : 'Network emulation: off.'
+    );
+    const begin = () => {
       pendingSessionStartTimer = null;
       try {
-        // The emulation trace begins with session activation, not before a configured start delay.
-        try {
-          await synchronizeClock({ samples: 5, force: true });
-        } catch (error) {
-          report(
-            `Clock synchronization unavailable: ${error.message}; network event alignment disabled.`
-          );
-        }
-        const snapshot = await configureNetwork(experimentProfile.resolvedNetwork);
-        lastNetworkSnapshot = snapshot.profile ? snapshot : null;
         controller.start();
         $('enable-playback').hidden = true;
         $('swipe').disabled = false;
@@ -340,19 +378,20 @@ async function startExperiment(config, source) {
           `Session started (${config.experimentId}; ${source}). Fetching and automatic playback enabled.`
         );
         startEventLogRefresh();
-        if (model) {
+        if (automated) {
           controller.recordExperimentEvent({
             action: 'SESSION_START',
-            atS: startDelayS,
+            atS: session.startTimeS,
             actualAtS: performance.now() / 1000 - runStartS
           });
           automation = new SFVBrowserUserAutomation({
             model,
             playlistLength: playlist.length,
-            seed: model.seed ?? config.seed,
-            sessionDurationS: model.sessionDurationS ?? null,
+            seed: config.seed,
+            sessionDurationS: session.durationS,
+            terminationReason: session.terminationReason,
             onSwipe: () => controller.swipeNext(),
-            onEnd: () => finish().catch(error => report(`ERROR ${error.message}`)),
+            onEnd: reason => finish(reason).catch(error => report(`ERROR ${error.message}`)),
             onObservation: e => controller?.recordExperimentEvent(e)
           }).start();
           report(`Automated user schedule: ${JSON.stringify(automation.plannedEvents)}`);
@@ -367,12 +406,13 @@ async function startExperiment(config, source) {
     };
     // A validated JSON launch shows only the player and event log after Start Experiment.
     showScreen('workspace');
-    if (startDelayS > 0) {
-      report(`Session scheduled after ${startDelayS.toFixed(3)} s.`);
-      pendingSessionStartTimer = setTimeout(() => {
-        void begin();
-      }, startDelayS * 1000);
-    } else await begin();
+    if (session.startTimeS > 0) {
+      report(`Session scheduled after ${session.startTimeS.toFixed(3)} s.`);
+      pendingSessionStartTimer = setTimeout(
+        begin,
+        Math.max(0, runStartS + session.startTimeS - performance.now() / 1000) * 1000
+      );
+    } else begin();
   } catch (error) {
     report(`ERROR ${error.message}`);
     launchInProgress = false;
@@ -392,23 +432,27 @@ $('configure-new').onclick = () => {
 };
 $('start').onclick = () => {
   let config;
+  const warnings = [];
   try {
-    config = readManualConfiguration();
+    config = readManualConfiguration(message => warnings.push(message));
   } catch (error) {
     report(`Invalid manual configuration: ${error.message}`);
     return;
   }
-  startExperiment(config, 'manual-fields');
+  startExperiment(config, 'manual-fields', warnings);
 };
 $('start-experiment').onclick = () => {
   let config;
+  const warnings = [];
   try {
-    config = parseBrowserExperimentConfig($('experimentconfig').value);
+    config = parseBrowserExperimentConfig($('experimentconfig').value, {
+      onWarning: message => warnings.push(message)
+    });
   } catch (error) {
     report(`Invalid experiment configuration: ${error.message}`);
     return;
   }
-  startExperiment(config, 'json-editor');
+  startExperiment(config, 'json-editor', warnings);
 };
 $('example-config').onclick = async () => {
   try {

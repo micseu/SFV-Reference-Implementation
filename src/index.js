@@ -1,5 +1,7 @@
 export { SFVCurrentVideoRule } from './rules/SFVCurrentVideoRule.js';
 export { SFVMultiVideoPrefetchRule } from './rules/SFVMultiVideoPrefetchRule.js';
+export { BaseSFVRule } from './rules/helpers.js';
+export { getRule, registerRule, ruleNames } from './rules/registry.js';
 export { SFVSimulationController } from './simulation/SFVSimulationController.js';
 export { SFVMediaCatalog } from './media/SFVMediaCatalog.js';
 export { SFVSegmentStore } from './media/SFVSegmentStore.js';
@@ -10,6 +12,7 @@ export { SFVSharedNetworkTransport } from './simulation/SFVSharedNetworkTranspor
 
 export { SFVReferenceRuntime } from './dashjs/SFVReferenceRuntime.js';
 export { normalizeSchedulingConfig } from './core/SFVConfig.js';
+export { PARAMETERS, PARAMETER_DEFAULTS } from './core/SFVParameters.js';
 
 export { calculateDataWastage } from './output/SFVDataWastageCalculator.js';
 export { calculatePlaybackLatency } from './output/SFVPlaybackLatencyCalculator.js';

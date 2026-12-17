@@ -34,19 +34,24 @@ test('versioned browser JSON example resolves to a single-UE browser run', () =>
   assert.equal(run.requestRetry.maxRetries, 0);
 });
 
-test('manual and JSON configurations accept explicit zero limits and default independently of form values', () => {
-  const run = validateBrowserExperimentConfig({
-    schemaVersion: 1,
-    experimentId: 'single',
-    abr: { name: 'current' },
-    playlist: ['v2', 'v1'],
-    network: null,
-    userModel: null,
-    scheduling: { maxConcurrentRequests: 0 },
-    cache: { maxBytes: null }
-  });
-  assert.equal(run.abr.config.max_preload_segments, 4);
-  assert.equal(run.scheduling.maxConcurrentRequests, 0);
+test('JSON configurations default independently of form values and translate a zero request limit', () => {
+  const warnings = [];
+  const run = validateBrowserExperimentConfig(
+    {
+      schemaVersion: 1,
+      experimentId: 'single',
+      abr: { name: 'current' },
+      playlist: ['v2', 'v1'],
+      network: null,
+      userModel: null,
+      scheduling: { maxConcurrentRequests: 0 },
+      cache: { maxBytes: null }
+    },
+    { onWarning: message => warnings.push(message) }
+  );
+  assert.equal(run.abr.config.max_preload_segments, 6);
+  assert.equal(run.scheduling.maxConcurrentRequests, null);
+  assert.equal(warnings.length, 1);
   assert.equal(run.cache.maxBytes, null);
   assert.equal(run.network, null);
   assert.equal(run.userModel, null);
@@ -166,7 +171,7 @@ test('browser page provides an editable JSON experiment launcher without removin
   assert.match(html, /id="start-experiment"/);
   assert.match(html, /id="example-config"/);
   assert.match(html, /id="start"[^>]*>Start Session</);
-  assert.match(main, /parseBrowserExperimentConfig\(\$\('experimentconfig'\)\.value\)/);
-  assert.match(main, /startExperiment\(config,\s*'json-editor'\)/);
+  assert.match(main, /parseBrowserExperimentConfig\(\$\('experimentconfig'\)\.value/);
+  assert.match(main, /startExperiment\(config,\s*'json-editor'/);
   assert.match(main, /configuration:\s*structuredClone\(config\)/);
 });

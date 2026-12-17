@@ -218,7 +218,9 @@ test('B1 simulation produces exactly one segment-boundary decision per video and
 test('B2 prepared scenario has identical content, ABR, capacity trace, session timing and user swipes', () => {
   const { browser, one, two } = prepareScenarios(b2Scenario);
   assert.equal(browser.abr.name, 'prefetch');
-  assert.deepEqual(browser.abr.config, one.sessions[0].abr.config);
+  // The browser configuration also states the defaults that the scenario leaves out.
+  for (const [name, value] of Object.entries(one.sessions[0].abr.config))
+    assert.equal(browser.abr.config[name], value, name);
   assert.deepEqual(one.sessions[0].abr, two.sessions[1].abr);
   assert.deepEqual(browser.network.capacityTrace, one.network.capacityTrace);
   assert.deepEqual(one.network, two.network);

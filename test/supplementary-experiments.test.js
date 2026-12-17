@@ -146,7 +146,7 @@ test('supplementary browser configurations are valid, deterministic and distinct
   assert.equal(b1.abr.name, 'current');
   assert.equal(b2.abr.name, 'prefetch');
   assert.deepEqual(b1.userModel.swipeTimesS, [7, 15]);
-  assert.equal(b2.userModel.sessionDurationS, 22);
+  assert.equal(b2.sessionDurationS, 22);
   assert.deepEqual(prepareSupplementary(dir), files);
   assert.deepEqual(read(files.B1), b1);
 });

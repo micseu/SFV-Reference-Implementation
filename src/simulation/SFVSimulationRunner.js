@@ -1,5 +1,6 @@
 import { SFVSimulationController } from './SFVSimulationController.js';
 import { SFVSharedNetworkTransport } from './SFVSharedNetworkTransport.js';
+import { MULTI_UE_DEFAULTS, PARAMETER_DEFAULTS } from '../core/SFVParameters.js';
 import { resolveCapacityGenerator } from './generators/SFVGenerators.js';
 
 const EPS = 1e-8;
@@ -16,6 +17,8 @@ export class SFVSimulationRunner {
     this.timingDefaults = timingDefaults;
     this.networkConfig = network;
     this.lastNetworkReport = null;
+    /** Start times and durations that run() drew because a session of a multi-UE run set none. */
+    this.drawnSessionTimings = [];
   }
 
   run() {
@@ -23,13 +26,16 @@ export class SFVSimulationRunner {
       capacityMbps:
         this.sessions[0].config?.transport?.capacityMbps ??
         this.timingDefaults.transport?.capacityMbps ??
-        8,
+        PARAMETER_DEFAULTS.network.capacityMbps,
       latencyMs:
         this.sessions[0].config?.transport?.latencyMs ??
         this.timingDefaults.transport?.latencyMs ??
-        50,
-      cancelTailBytes: this.sessions[0].config?.transport?.cancelTailBytes ?? 0,
-      cancelTailMs: this.sessions[0].config?.transport?.cancelTailMs ?? 0
+        PARAMETER_DEFAULTS.network.latencyMs,
+      cancelTailBytes:
+        this.sessions[0].config?.transport?.cancelTailBytes ??
+        PARAMETER_DEFAULTS.network.cancelTailBytes,
+      cancelTailMs:
+        this.sessions[0].config?.transport?.cancelTailMs ?? PARAMETER_DEFAULTS.network.cancelTailMs
     };
     if (
       networkConfig.capacityGenerator &&
@@ -47,6 +53,7 @@ export class SFVSimulationRunner {
       : networkConfig;
     delete resolvedNetwork.capacityGenerator;
     const backend = new SFVSharedNetworkTransport(resolvedNetwork);
+    this.drawnSessionTimings = [];
     const states = this.sessions.map((session, index) => {
       if (typeof session.ruleFactory !== 'function') {
         throw new Error(`sessions[${index}].ruleFactory must be a function`);
@@ -62,6 +69,7 @@ export class SFVSimulationRunner {
           : null,
         transport: structuredClone(resolvedNetwork)
       };
+      const horizonS = config.maxTimeS ?? PARAMETER_DEFAULTS.session.maxTimeS;
       const explicitStart =
         config.sessionStartTimeS !== undefined || config.sessionStartWindowS !== undefined;
       const explicitEnd =
@@ -69,11 +77,16 @@ export class SFVSimulationRunner {
         config.sessionDurationS !== undefined ||
         config.sessionDurationRangeS !== undefined;
       if (this.sessions.length > 1 && !explicitStart) {
-        config.sessionStartWindowS = [0, Math.min(5, (config.maxTimeS ?? 30) * 0.2)];
+        config.sessionStartWindowS = [
+          0,
+          Math.min(
+            MULTI_UE_DEFAULTS.startWindowLimitS,
+            horizonS * MULTI_UE_DEFAULTS.startWindowFraction
+          )
+        ];
       }
       if (this.sessions.length > 1 && !explicitEnd) {
-        const horizon = config.maxTimeS ?? 30;
-        config.sessionDurationRangeS = [horizon * 0.35, horizon * 0.6];
+        config.sessionDurationRangeS = MULTI_UE_DEFAULTS.durationFractions.map(f => horizonS * f);
       }
       const controller = new SFVSimulationController({
         dataset: this.dataset,
@@ -82,6 +95,21 @@ export class SFVSimulationRunner {
         transport: backend.forUE(index),
         requestIdPrefix: `ue${index}-r`
       });
+      if (this.sessions.length > 1 && (!explicitStart || !explicitEnd)) {
+        const { sessionStartTimeS, sessionEndTimeS } = controller;
+        this.drawnSessionTimings.push({
+          index,
+          ...(explicitStart
+            ? {}
+            : { startTimeS: sessionStartTimeS, startWindowS: config.sessionStartWindowS }),
+          ...(explicitEnd
+            ? {}
+            : {
+                durationS: sessionEndTimeS - sessionStartTimeS,
+                durationRangeS: config.sessionDurationRangeS
+              })
+        });
+      }
       return {
         controller,
         started: false,

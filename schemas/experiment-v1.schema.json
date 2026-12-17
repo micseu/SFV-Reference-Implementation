@@ -5,6 +5,9 @@
   "type": "object",
   "required": ["schemaVersion", "experimentId", "sessions"],
   "properties": {
+    "$schema": {
+      "type": "string"
+    },
     "schemaVersion": {
       "const": 1
     },
@@ -12,6 +15,25 @@
       "type": "string",
       "minLength": 1
     },
+    "content": {
+      "$ref": "#/$defs/content"
+    },
+    "network": {
+      "$ref": "#/$defs/network"
+    },
+    "timingDefaults": {
+      "$ref": "#/$defs/session"
+    },
+    "sessions": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/sessionEntry"
+      },
+      "minItems": 1
+    }
+  },
+  "additionalProperties": false,
+  "$defs": {
     "content": {
       "type": "object",
       "properties": {
@@ -35,131 +57,601 @@
           },
           "minItems": 1
         }
-      }
+      },
+      "additionalProperties": false
     },
     "network": {
       "type": "object",
       "properties": {
         "capacityMbps": {
           "type": "number",
-          "minimum": 0
+          "minimum": 0,
+          "default": 8,
+          "description": "Unit: Mbit/s."
+        },
+        "latencyMs": {
+          "type": "number",
+          "minimum": 0,
+          "default": 50,
+          "description": "Unit: ms."
+        },
+        "cancelTailBytes": {
+          "type": "number",
+          "minimum": 0,
+          "default": 0,
+          "description": "Unit: bytes."
+        },
+        "cancelTailMs": {
+          "type": "number",
+          "minimum": 0,
+          "default": 0,
+          "description": "Unit: ms."
         },
         "capacityTrace": {
-          "type": "array"
+          "type": "array",
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "number",
+              "minimum": 0
+            },
+            "minItems": 2,
+            "maxItems": 2
+          },
+          "minItems": 1
+        },
+        "capacityTracePath": {
+          "type": "string"
         },
         "capacityGenerator": {
-          "type": "object"
+          "$ref": "#/$defs/capacityGenerator"
         },
         "faults": {
           "type": "array",
           "items": {
-            "type": "object",
-            "properties": {
-              "videoId": {
-                "type": "string"
-              },
-              "resourceType": {
-                "enum": ["manifest", "init", "media"]
-              },
-              "representationId": {
-                "type": "string"
-              },
-              "segmentIndex": {
-                "type": "integer",
-                "minimum": 0
-              },
-              "attempt": {
-                "type": "integer",
-                "minimum": 0
-              },
-              "reason": {
-                "type": "string"
-              }
-            }
+            "$ref": "#/$defs/fault"
           }
+        },
+        "resolvedCapacityTracePath": {
+          "type": "string"
         }
-      }
+      },
+      "additionalProperties": false
     },
-    "timingDefaults": {
-      "type": "object"
-    },
-    "sessions": {
-      "type": "array",
-      "minItems": 1,
-      "items": {
-        "type": "object",
-        "required": ["abr"],
-        "properties": {
-          "abr": {
-            "type": "object",
-            "required": ["name"],
-            "properties": {
-              "name": {
-                "enum": ["current", "prefetch"]
-              },
-              "config": {
-                "type": "object"
-              }
-            }
+    "capacityGenerator": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "enum": ["sequence", "seeded"]
+        },
+        "trace": {
+          "type": "array",
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "number",
+              "minimum": 0
+            },
+            "minItems": 2,
+            "maxItems": 2
           },
+          "minItems": 1
+        },
+        "seed": {
+          "type": "integer",
+          "default": 1
+        },
+        "capacityChoicesMbps": {
+          "type": "array",
+          "items": {
+            "type": "number",
+            "minimum": 0
+          },
+          "minItems": 1
+        },
+        "holdDurationRangeS": {
+          "type": "array",
+          "items": {
+            "type": "number",
+            "minimum": 0
+          },
+          "minItems": 2,
+          "maxItems": 2,
+          "description": "Unit: s."
+        },
+        "changes": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100000
+        }
+      },
+      "additionalProperties": false
+    },
+    "fault": {
+      "type": "object",
+      "properties": {
+        "videoId": {
+          "type": "string"
+        },
+        "resourceType": {
+          "enum": ["manifest", "init", "media"]
+        },
+        "representationId": {
+          "type": "string"
+        },
+        "segmentIndex": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "attempt": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "reason": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    },
+    "sessionEntry": {
+      "type": "object",
+      "required": ["abr"],
+      "properties": {
+        "abr": {
+          "$ref": "#/$defs/abrEntry"
+        },
+        "config": {
+          "$ref": "#/$defs/session"
+        }
+      },
+      "additionalProperties": false
+    },
+    "abrEntry": {
+      "type": "object",
+      "required": ["name"],
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "examples": ["current", "prefetch"]
+        },
+        "config": {
+          "type": "object"
+        }
+      },
+      "additionalProperties": false,
+      "description": "Other registered rules may have parameters of their own, which the validator checks.",
+      "if": {
+        "properties": {
+          "name": {
+            "enum": ["current", "prefetch"]
+          }
+        }
+      },
+      "then": {
+        "properties": {
           "config": {
-            "type": "object",
-            "properties": {
-              "cache": {
-                "type": "object",
-                "properties": {
-                  "maxBytes": {
-                    "type": "integer",
-                    "minimum": 0
-                  }
-                }
-              },
-              "requestRetry": {
-                "type": "object",
-                "properties": {
-                  "maxRetries": {
-                    "type": "integer",
-                    "minimum": 0
-                  },
-                  "delayS": {
-                    "type": "number",
-                    "minimum": 0
-                  }
-                }
-              },
-              "scheduling": {
-                "type": "object",
-                "properties": {
-                  "maxConcurrentRequests": {
-                    "type": ["integer", "null"],
-                    "minimum": 1
-                  }
-                }
-              },
-              "userModel": {
-                "type": "object"
-              },
-              "sessionStartTimeS": {
-                "type": "number",
-                "minimum": 0
-              },
-              "sessionEndTimeS": {
-                "type": "number",
-                "minimum": 0
-              },
-              "diagnostics": {
-                "type": "object",
-                "properties": {
-                  "abrDecisions": {
-                    "type": "boolean"
-                  }
-                },
-                "additionalProperties": false
-              }
-            }
+            "$ref": "#/$defs/abr"
           }
         }
       }
+    },
+    "abr": {
+      "type": "object",
+      "properties": {
+        "activeBufferTargetSegments": {
+          "type": "integer",
+          "minimum": 1,
+          "default": 2,
+          "description": "Unit: segments."
+        },
+        "max_preload_segments": {
+          "type": "integer",
+          "minimum": 0,
+          "default": 6,
+          "description": "Unit: segments."
+        },
+        "preload_segments_per_video": {
+          "type": "integer",
+          "minimum": 0,
+          "default": 2,
+          "description": "Unit: segments."
+        },
+        "maxPreloadSegments": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Alias of max_preload_segments."
+        },
+        "preloadSegmentsPerVideo": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Alias of preload_segments_per_video."
+        },
+        "throughput": {
+          "$ref": "#/$defs/throughput"
+        },
+        "planSafetyFactor": {
+          "type": "number"
+        },
+        "usePlanOnColdStart": {
+          "type": "boolean",
+          "default": false
+        }
+      },
+      "additionalProperties": false
+    },
+    "throughput": {
+      "type": "object",
+      "properties": {
+        "fastHalfLifeS": {
+          "type": "number",
+          "default": 3,
+          "description": "Unit: s."
+        },
+        "slowHalfLifeS": {
+          "type": "number",
+          "default": 8,
+          "description": "Unit: s."
+        },
+        "weightFactor": {
+          "type": "number",
+          "default": 0.0015,
+          "description": "Unit: 1/ms."
+        },
+        "safetyFactor": {
+          "type": "number",
+          "default": 0.9
+        }
+      },
+      "additionalProperties": false
+    },
+    "session": {
+      "type": "object",
+      "properties": {
+        "sessionId": {
+          "type": "string"
+        },
+        "ueId": {
+          "type": "integer"
+        },
+        "runId": {
+          "type": "string"
+        },
+        "seed": {
+          "type": "integer",
+          "default": 1
+        },
+        "playerBehavior": {
+          "type": "string"
+        },
+        "condition": {
+          "type": "string"
+        },
+        "signalingLevel": {
+          "type": "string"
+        },
+        "swipeProfile": {
+          "type": "string"
+        },
+        "latencyMeasurementSource": {
+          "type": "string"
+        },
+        "maxTimeS": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "default": 30,
+          "description": "Unit: s."
+        },
+        "sessionStartTimeS": {
+          "type": "number",
+          "minimum": 0,
+          "default": 0,
+          "description": "Unit: s."
+        },
+        "sessionStartWindowS": {
+          "type": "array",
+          "items": {
+            "type": "number",
+            "minimum": 0
+          },
+          "minItems": 2,
+          "maxItems": 2,
+          "description": "Unit: s."
+        },
+        "sessionEndTimeS": {
+          "type": "number",
+          "minimum": 0,
+          "description": "Unit: s."
+        },
+        "sessionDurationS": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "Unit: s."
+        },
+        "sessionDurationRangeS": {
+          "type": "array",
+          "items": {
+            "type": "number",
+            "minimum": 0
+          },
+          "minItems": 2,
+          "maxItems": 2,
+          "description": "Unit: s."
+        },
+        "swipeTimesS": {
+          "type": "array",
+          "items": {
+            "type": "number",
+            "minimum": 0
+          },
+          "description": "Unit: s."
+        },
+        "userModel": {
+          "$ref": "#/$defs/userModel"
+        },
+        "scheduling": {
+          "$ref": "#/$defs/scheduling"
+        },
+        "cache": {
+          "$ref": "#/$defs/cache"
+        },
+        "requestRetry": {
+          "$ref": "#/$defs/requestRetry"
+        },
+        "playbackTiming": {
+          "$ref": "#/$defs/playbackTiming"
+        },
+        "diagnostics": {
+          "$ref": "#/$defs/diagnostics"
+        },
+        "capReport": {
+          "$ref": "#/$defs/capReport"
+        },
+        "transport": {
+          "$ref": "#/$defs/transport"
+        },
+        "rule": {
+          "type": "object",
+          "description": "Rule parameters, used only when the session has no abr.config."
+        }
+      },
+      "additionalProperties": false
+    },
+    "transport": {
+      "type": "object",
+      "properties": {
+        "capacityMbps": {
+          "type": "number",
+          "minimum": 0,
+          "default": 8,
+          "description": "Unit: Mbit/s."
+        },
+        "latencyMs": {
+          "type": "number",
+          "minimum": 0,
+          "default": 50,
+          "description": "Unit: ms."
+        },
+        "cancelTailBytes": {
+          "type": "number",
+          "minimum": 0,
+          "default": 0,
+          "description": "Unit: bytes."
+        },
+        "cancelTailMs": {
+          "type": "number",
+          "minimum": 0,
+          "default": 0,
+          "description": "Unit: ms."
+        }
+      },
+      "additionalProperties": false
+    },
+    "userModel": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "enum": ["sequence", "seeded"]
+        },
+        "seed": {
+          "type": "integer"
+        },
+        "swipeTimesS": {
+          "type": "array",
+          "items": {
+            "type": "number",
+            "minimum": 0
+          },
+          "description": "Unit: s."
+        },
+        "tracePath": {
+          "type": "string"
+        },
+        "watchDurationRangeS": {
+          "type": "array",
+          "items": {
+            "type": "number",
+            "minimum": 0
+          },
+          "minItems": 2,
+          "maxItems": 2,
+          "description": "Unit: s."
+        },
+        "resolvedTracePath": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    },
+    "scheduling": {
+      "type": "object",
+      "properties": {
+        "requestProgress": {
+          "type": "boolean",
+          "default": false
+        },
+        "swipeCancellation": {
+          "type": "boolean",
+          "default": true
+        },
+        "maxConcurrentRequests": {
+          "type": ["integer", "null"],
+          "minimum": 1,
+          "default": null,
+          "description": "null means unlimited."
+        }
+      },
+      "additionalProperties": false
+    },
+    "cache": {
+      "type": "object",
+      "properties": {
+        "maxBytes": {
+          "type": ["integer", "null"],
+          "minimum": 0,
+          "default": null,
+          "description": "Unit: bytes. null means unlimited."
+        }
+      },
+      "additionalProperties": false
+    },
+    "requestRetry": {
+      "type": "object",
+      "properties": {
+        "maxRetries": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100,
+          "default": 0
+        },
+        "delayS": {
+          "type": "number",
+          "minimum": 0,
+          "default": 0.25,
+          "description": "Unit: s."
+        },
+        "failureBackoffS": {
+          "type": "number",
+          "minimum": 0,
+          "default": 0.5,
+          "description": "Unit: s."
+        },
+        "failureBackoffMaxS": {
+          "type": "number",
+          "minimum": 0,
+          "default": 8,
+          "description": "Unit: s."
+        }
+      },
+      "additionalProperties": false
+    },
+    "playbackTiming": {
+      "type": "object",
+      "required": ["mode"],
+      "properties": {
+        "mode": {
+          "enum": ["causal-simple", "browser-platform-trace"]
+        },
+        "slotPreparationS": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 100000,
+          "description": "Unit: s."
+        },
+        "appendProcessingS": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 100000,
+          "description": "Unit: s."
+        },
+        "startupDelayS": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 100000,
+          "description": "Unit: s."
+        },
+        "recoveryDelayS": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 100000,
+          "description": "Unit: s."
+        },
+        "observationIntervalS": {
+          "type": "number",
+          "minimum": 0.001,
+          "maximum": 100000,
+          "description": "Unit: s."
+        },
+        "videos": {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/playbackTimingVideo"
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "playbackTimingVideo": {
+      "type": "object",
+      "properties": {
+        "slotReadyAtS": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 100000,
+          "description": "Unit: s."
+        },
+        "startupDelayS": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 100000,
+          "description": "Unit: s."
+        },
+        "recoveryDelayS": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 100000,
+          "description": "Unit: s."
+        },
+        "sampleOffsetsS": {
+          "type": "array",
+          "items": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 100000
+          },
+          "minItems": 1,
+          "description": "Unit: s."
+        }
+      },
+      "additionalProperties": false
+    },
+    "diagnostics": {
+      "type": "object",
+      "properties": {
+        "abrDecisions": {
+          "type": "boolean",
+          "default": false
+        }
+      },
+      "additionalProperties": false
+    },
+    "capReport": {
+      "type": "object",
+      "properties": {
+        "bufferDeltaS": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "default": 1,
+          "description": "Unit: s."
+        },
+        "minIntervalS": {
+          "type": "number",
+          "minimum": 0,
+          "default": 1,
+          "description": "Unit: s."
+        }
+      },
+      "additionalProperties": false
     }
   }
 }

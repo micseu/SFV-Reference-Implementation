@@ -1,12 +1,15 @@
 import fs from 'node:fs';
-import { SFVCurrentVideoRule } from '../../src/rules/SFVCurrentVideoRule.js';
-import { SFVMultiVideoPrefetchRule } from '../../src/rules/SFVMultiVideoPrefetchRule.js';
+import { getRule, ruleNames } from '../../src/rules/registry.js';
 import { replayRecordedDecision } from '../../src/core/SFVDecisionDiagnostics.js';
 
-const classes = new Map([
-  ['SFVCurrentVideoRule', SFVCurrentVideoRule],
-  ['SFVMultiVideoPrefetchRule', SFVMultiVideoPrefetchRule]
-]);
+// Recordings name the rule instance (`rule.name`), not the registered `abr.name`.
+const ruleClasses = () =>
+  new Map(
+    ruleNames().map(name => {
+      const Rule = getRule(name);
+      return [new Rule().name, Rule];
+    })
+  );
 
 export function replaySessionDecisions(session) {
   const records = (session.events ?? []).filter(
@@ -20,6 +23,7 @@ export function replaySessionDecisions(session) {
       failures: [],
       note: 'This session was recorded without diagnostics. Rerun with diagnostics.abrDecisions=true.'
     };
+  const classes = ruleClasses();
   const failures = [];
   for (const event of records) {
     const record = event.diagnostic;

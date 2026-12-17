@@ -1,5 +1,12 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import {
+  assertKnownParameters,
+  assertParameter,
+  isValidParameter,
+  PARAMETERS
+} from '../core/SFVParameters.js';
+import { assertRuleConfig, ruleNames } from '../rules/registry.js';
 
 export const SFV_EXPERIMENT_SCHEMA_VERSION = 1;
 
@@ -33,31 +40,21 @@ export function validateExperimentSpec(spec) {
   for (const [index, session] of spec.sessions.entries()) {
     assertObject(session, `sessions[${index}]`);
     assertObject(session.abr, `sessions[${index}].abr`);
-    if (!['current', 'prefetch'].includes(session.abr.name))
-      throw new TypeError(`sessions[${index}].abr.name must be current or prefetch`);
+    if (!ruleNames().includes(session.abr.name))
+      throw new TypeError(`sessions[${index}].abr.name must be one of ${ruleNames().join(', ')}`);
     if (session.abr.config !== undefined)
       assertObject(session.abr.config, `sessions[${index}].abr.config`);
     if (session.config !== undefined) assertObject(session.config, `sessions[${index}].config`);
+    const config = `sessions[${index}].config`;
     const cacheLimit = session.config?.cache?.maxBytes;
-    if (cacheLimit !== undefined && (!Number.isSafeInteger(cacheLimit) || cacheLimit < 0)) {
-      throw new TypeError(
-        `sessions[${index}].config.cache.maxBytes must be a non-negative byte count`
-      );
-    }
+    if (cacheLimit !== undefined)
+      assertParameter(cacheLimit, 'cache', 'maxBytes', `${config}.cache.maxBytes`);
     const retry = session.config?.requestRetry;
     if (retry !== undefined) {
-      assertObject(retry, `sessions[${index}].config.requestRetry`);
-      if (
-        retry.maxRetries !== undefined &&
-        (!Number.isSafeInteger(retry.maxRetries) || retry.maxRetries < 0)
-      ) {
-        throw new TypeError(
-          `sessions[${index}].config.requestRetry.maxRetries must be a non-negative integer`
-        );
-      }
-      if (retry.delayS !== undefined && (!Number.isFinite(retry.delayS) || retry.delayS < 0)) {
-        throw new TypeError(`sessions[${index}].config.requestRetry.delayS must be non-negative`);
-      }
+      assertObject(retry, `${config}.requestRetry`);
+      for (const name of Object.keys(PARAMETERS.requestRetry))
+        if (retry[name] !== undefined)
+          assertParameter(retry[name], 'requestRetry', name, `${config}.requestRetry.${name}`);
     }
     const timing = session.config?.playbackTiming;
     if (timing !== undefined) {
@@ -71,16 +68,8 @@ export function validateExperimentSpec(spec) {
           'observationIntervalS'
         ];
         for (const field of fields) {
-          const value = timing[field];
-          if (
-            typeof value !== 'number' ||
-            !Number.isFinite(value) ||
-            value < 0 ||
-            value > 1e5 ||
-            (field === 'observationIntervalS' && value < 0.001)
-          ) {
+          if (!isValidParameter(timing[field], 'playbackTiming', field))
             throw new TypeError(`Invalid playbackTiming.${field}`);
-          }
         }
         for (const field of Object.keys(timing)) {
           if (field !== 'mode' && !fields.includes(field))
@@ -97,14 +86,8 @@ export function validateExperimentSpec(spec) {
         for (const [videoId, entry] of Object.entries(timing.videos)) {
           assertObject(entry, `playbackTiming.videos.${videoId}`);
           for (const name of ['slotReadyAtS', 'startupDelayS', 'recoveryDelayS']) {
-            if (
-              typeof entry[name] !== 'number' ||
-              !Number.isFinite(entry[name]) ||
-              entry[name] < 0 ||
-              entry[name] > 1e5
-            ) {
+            if (!isValidParameter(entry[name], 'playbackTimingVideo', name))
               throw new TypeError(`Invalid playbackTiming.videos.${videoId}.${name}`);
-            }
           }
           if (
             !Array.isArray(entry.sampleOffsetsS) ||
@@ -124,9 +107,12 @@ export function validateExperimentSpec(spec) {
       }
     }
     const limit = session.config?.scheduling?.maxConcurrentRequests;
-    if (limit !== undefined && limit !== null && (!Number.isSafeInteger(limit) || limit < 1))
-      throw new TypeError(
-        `sessions[${index}].config.scheduling.maxConcurrentRequests must be a positive integer`
+    if (limit !== undefined)
+      assertParameter(
+        limit,
+        'scheduling',
+        'maxConcurrentRequests',
+        `${config}.scheduling.maxConcurrentRequests`
       );
   }
   if (spec.network !== undefined) {
@@ -135,6 +121,13 @@ export function validateExperimentSpec(spec) {
       throw new TypeError(
         'Request concurrency is a per-UE scheduling setting, not a network setting'
       );
+  }
+  // Last, so that the more specific messages above take precedence.
+  assertKnownParameters(spec, 'experiment', 'experiment');
+  assertKnownParameters(spec.timingDefaults?.rule, 'abr', 'timingDefaults.rule');
+  for (const [index, { abr, config }] of spec.sessions.entries()) {
+    assertRuleConfig(abr.name, abr.config ?? {}, `sessions[${index}].abr.config`);
+    assertRuleConfig(abr.name, config?.rule ?? {}, `sessions[${index}].config.rule`);
   }
   return structuredClone(spec);
 }

@@ -12,6 +12,7 @@ import { SFVAbrController } from '../core/SFVAbrController.js';
 import { ACTION, MANIFEST_STATE } from '../core/constants.js';
 import { SFVSessionRecordBuilder } from '../output/SFVSessionRecordBuilder.js';
 import { normalizeSchedulingConfig } from '../core/SFVConfig.js';
+import { PARAMETER_DEFAULTS } from '../core/SFVParameters.js';
 import { resolveSessionTiming } from './SFVSessionTiming.js';
 import { resolveUserInteractions, resolveCapacityGenerator } from './generators/SFVGenerators.js';
 import { cspFieldsEqual, normalizeCspFields } from '../core/SFVCspFields.js';
@@ -25,14 +26,11 @@ export class SFVSimulationController {
       runId: 'run-1',
       sessionId: 'ue-0',
       ueId: 0,
-      seed: 1,
+      seed: PARAMETER_DEFAULTS.session.seed,
       playerBehavior: rule.name,
       latencyMeasurementSource: 'simulated_playback_started',
       transport: {
-        capacityMbps: 8,
-        latencyMs: 50,
-        cancelTailBytes: 0,
-        cancelTailMs: 0,
+        ...PARAMETER_DEFAULTS.transport,
         ...(config.transport ?? {})
       },
       rule: {},
@@ -79,7 +77,7 @@ export class SFVSimulationController {
     this.userEvents = [];
     this.playbackEvents = [];
     this.playbackSnapshots = {};
-    this.maxTimeS = this.config.maxTimeS ?? 30;
+    this.maxTimeS = this.config.maxTimeS ?? PARAMETER_DEFAULTS.session.maxTimeS;
     if (!Number.isFinite(this.maxTimeS) || this.maxTimeS <= 0) {
       throw new TypeError('maxTimeS must be a positive finite experiment cutoff');
     }
@@ -853,6 +851,7 @@ export class SFVSimulationController {
     const cancellationEvents = this.config.scheduling.swipeCancellation
       ? this.requestManager.cancelPlaybackRequestsForVideo(fromVideoId, now)
       : [];
+    this.requestManager.clearFailureBackoff(toVideoId, now);
     this.#activateCurrent();
     return [event, ...cancellationEvents];
   }

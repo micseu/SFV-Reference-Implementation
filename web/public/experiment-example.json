@@ -13,9 +13,9 @@
   "playlist": ["v1", "v2", "v3"],
   "userModel": {
     "type": "sequence",
-    "swipeTimesS": [3, 6],
-    "sessionDurationS": 10
+    "swipeTimesS": [3, 6]
   },
+  "sessionDurationS": 10,
   "network": {
     "capacityTrace": [
       [0, 8],
@@ -26,5 +26,5 @@
   },
   "cache": { "maxBytes": null },
   "scheduling": { "maxConcurrentRequests": 4, "swipeCancellation": true },
-  "requestRetry": { "maxRetries": 0, "delayMs": 250 }
+  "requestRetry": { "maxRetries": 0, "delayS": 0.25 }
 }

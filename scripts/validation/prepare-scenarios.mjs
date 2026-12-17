@@ -134,15 +134,13 @@ export function prepareScenarios(raw) {
     seed: s.seed,
     abr: clone(s.abr),
     playlist: clone(s.playlist),
-    userModel: {
-      type: 'sequence',
-      swipeTimesS: clone(s.swipeTimesS),
-      sessionDurationS: s.sessionDurationS
-    },
+    maxTimeS: s.sessionDurationS + 1,
+    sessionDurationS: s.sessionDurationS,
+    userModel: { type: 'sequence', swipeTimesS: clone(s.swipeTimesS) },
     network: { capacityTrace: clone(s.capacityTrace), latencyMs: s.latencyMs },
     cache: { maxBytes: s.cacheMaxBytes },
     scheduling: { maxConcurrentRequests: s.maxConcurrentRequests, swipeCancellation: true },
-    requestRetry: { maxRetries: 0, delayMs: 250 },
+    requestRetry: { maxRetries: 0, delayS: 0.25 },
     diagnostics: { abrDecisions: s.diagnostics?.abrDecisions ?? false }
   });
   const session = index => ({

@@ -1,4 +1,7 @@
+import { PARAMETER_DEFAULTS } from '../core/SFVParameters.js';
 import { BaseSFVRule, bufferedIndices, cached, catalogVideo, inFlight } from './helpers.js';
+
+const DEFAULTS = PARAMETER_DEFAULTS.abr;
 
 export class SFVCurrentVideoRule extends BaseSFVRule {
   constructor() {
@@ -7,7 +10,7 @@ export class SFVCurrentVideoRule extends BaseSFVRule {
 
   reset(config = {}, seed = 1) {
     super.reset(config, seed);
-    const target = config.activeBufferTargetSegments ?? 2;
+    const target = config.activeBufferTargetSegments ?? DEFAULTS.activeBufferTargetSegments;
     if (!Number.isInteger(target) || target < 1) {
       throw new Error('activeBufferTargetSegments must be a positive integer');
     }
@@ -48,7 +51,7 @@ export class SFVCurrentVideoRule extends BaseSFVRule {
     );
 
     if (nextSegment) {
-      const appendCandidate = context
+      const cachedCopies = context
         .getCachedResources({ videoId: video.videoId })
         .filter(
           item =>
@@ -57,14 +60,13 @@ export class SFVCurrentVideoRule extends BaseSFVRule {
         )
         .sort((a, b) =>
           String(a.resource.representationId).localeCompare(String(b.resource.representationId))
-        )
-        .find(item =>
-          cached(context, {
-            videoId: video.videoId,
-            resourceType: 'init',
-            representationId: item.resource.representationId
-          })
         );
+      const initOf = item => ({
+        videoId: video.videoId,
+        resourceType: 'init',
+        representationId: item.resource.representationId
+      });
+      const appendCandidate = cachedCopies.find(item => cached(context, initOf(item)));
 
       if (appendCandidate) {
         actions.push(
@@ -74,10 +76,21 @@ export class SFVCurrentVideoRule extends BaseSFVRule {
             nextSegment.index
           )
         );
+      } else if (
+        cachedCopies.length &&
+        cachedCopies[0].resource.representationId !== selectedRepresentation.id &&
+        !inFlight(context, initOf(cachedCopies[0]))
+      ) {
+        // Its init segment failed and the selected quality has changed since. Without it, the
+        // cached segment could never be appended.
+        actions.push(
+          this.makeInit(video.videoId, { id: cachedCopies[0].resource.representationId })
+        );
       }
     }
 
-    const targetCount = this.config.activeBufferTargetSegments ?? 2;
+    const targetCount =
+      this.config.activeBufferTargetSegments ?? DEFAULTS.activeBufferTargetSegments;
     const targetSegments = selectedRepresentation.segments
       .filter(segment => segment.startS + segment.durationS > playheadS)
       .slice(0, targetCount);

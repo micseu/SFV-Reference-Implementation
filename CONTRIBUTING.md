@@ -20,6 +20,38 @@ ABR rules in `src/rules/` must stay pure and deterministic: ESLint rejects
 `getCurrentTime()` and the other data on the rules context
 (`src/core/SFVRulesContext.js`) instead.
 
+### Adding an ABR rule
+
+Extend `BaseSFVRule` (or an existing rule) in `src/rules/` and register the class in
+`src/rules/registry.js`. The name given there is the `abr.name` used in simulator and
+browser experiments. Every rule accepts the common parameters (`abr` in
+`src/core/SFVParameters.js`); declare any others in the rule itself:
+
+```js
+export class SFVLookaheadRule extends SFVCurrentVideoRule {
+  static parameters = {
+    ...super.parameters,
+    lookaheadS: { type: 'number', min: 0, default: 4, unit: 's' },
+    mode: { type: 'string', enum: ['safe', 'fast'], default: 'safe' }
+  };
+
+  constructor() {
+    super();
+    this.name = 'SFVLookaheadRule';
+  }
+
+  getSwitchRequest(context) {
+    const { lookaheadS } = this.config; // checked, default filled in
+    // ...
+  }
+}
+
+// src/rules/registry.js
+registerRule('lookahead', SFVLookaheadRule);
+```
+
+Unknown parameters and invalid values are then rejected, and no validator needs a change.
+
 The Prettier reformat is listed in `.git-blame-ignore-revs`. To have local
 `git blame` skip it, run once per clone:
 
