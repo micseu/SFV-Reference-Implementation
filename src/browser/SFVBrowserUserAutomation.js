@@ -1,32 +1,15 @@
-import {
-  resolveUserInteractions,
-  SFVSeededGenerator
-} from '../simulation/generators/SFVGenerators.js';
+import { resolveUserInteractions } from '../simulation/generators/SFVGenerators.js';
 
-/** Wall-clock executor for the same session-relative swipe trace used by DES. */
+/**
+ * Wall-clock executor for the same session-relative swipe trace used by DES. Without a model it
+ * only ends the session. `onEnd` receives the termination reason.
+ */
 export class SFVBrowserUserAutomation {
-  static resolveStartDelay(model, seed = 1) {
-    if (model?.sessionStartDelayS !== undefined) {
-      if (!Number.isFinite(model.sessionStartDelayS) || model.sessionStartDelayS < 0)
-        throw new TypeError('Invalid sessionStartDelayS');
-      return model.sessionStartDelayS;
-    }
-    const window = model?.sessionStartWindowS;
-    if (window === undefined) return 0;
-    if (
-      !Array.isArray(window) ||
-      window.length !== 2 ||
-      window.some(x => !Number.isFinite(x) || x < 0) ||
-      window[0] > window[1]
-    ) {
-      throw new TypeError('Invalid sessionStartWindowS');
-    }
-    return new SFVSeededGenerator(model.seed ?? seed).between(...window);
-  }
   constructor({
-    model,
+    model = null,
     playlistLength,
     sessionDurationS = null,
+    terminationReason = 'session_end',
     seed = 1,
     now = () => performance.now() / 1000,
     onSwipe,
@@ -43,14 +26,18 @@ export class SFVBrowserUserAutomation {
     this.onEnd = onEnd;
     this.onObservation = onObservation;
     this.sessionDurationS = sessionDurationS;
-    this.swipeTimesS = resolveUserInteractions(model, {
-      seed,
-      maxSwipes: Math.max(0, playlistLength - 1),
-      horizonS: sessionDurationS ?? Infinity
-    });
+    this.terminationReason = terminationReason;
+    this.swipeTimesS = model
+      ? resolveUserInteractions(model, {
+          seed,
+          maxSwipes: Math.max(0, playlistLength - 1),
+          horizonS: sessionDurationS ?? Infinity
+        })
+      : [];
+    const endAction = terminationReason === 'session_end' ? 'SESSION_END' : 'EXPERIMENT_CUTOFF';
     this.plannedEvents = [
       ...this.swipeTimesS.map(t => ({ atS: t, action: 'SWIPE_NEXT' })),
-      ...(sessionDurationS === null ? [] : [{ atS: sessionDurationS, action: 'SESSION_END' }])
+      ...(sessionDurationS === null ? [] : [{ atS: sessionDurationS, action: endAction }])
     ].sort((a, b) => a.atS - b.atS);
     this.executedEvents = [];
     this.timers = [];
@@ -78,7 +65,7 @@ export class SFVBrowserUserAutomation {
             );
           else {
             this.stop();
-            this.onEnd();
+            this.onEnd(this.terminationReason);
           }
         },
         Math.max(0, (this.startTimeS + event.atS - this.now()) * 1000)

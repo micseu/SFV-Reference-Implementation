@@ -1,4 +1,5 @@
 import { normalizeSchedulingConfig } from '../core/SFVConfig.js';
+import { PARAMETER_DEFAULTS } from '../core/SFVParameters.js';
 
 /**
  * Thin orchestration shell for a patched dash.js checkout.
@@ -17,7 +18,7 @@ export class SFVReferenceRuntime {
       externallyControlled: true,
       swipeCancellation: scheduling.swipeCancellation
     });
-    this.rule.reset(config.rule ?? {}, config.seed ?? 1);
+    this.rule.reset(config.rule ?? {}, config.seed ?? PARAMETER_DEFAULTS.session.seed);
   }
 
   async fetchManifest(video) {

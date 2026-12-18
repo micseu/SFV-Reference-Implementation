@@ -23,6 +23,11 @@ export class SFVMediaCatalog {
     this.#assertVideo(videoId);
     this.states.set(videoId, MANIFEST_STATE.FAILED);
   }
+  /** A failed manifest may be requested again. */
+  resetFailedManifest(videoId) {
+    if (this.getManifestState(videoId) === MANIFEST_STATE.FAILED)
+      this.states.set(videoId, MANIFEST_STATE.UNKNOWN);
+  }
   getVideo(videoId) {
     this.#assertAvailable(videoId);
     const v = this.#video(videoId);

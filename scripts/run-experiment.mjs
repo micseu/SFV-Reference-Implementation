@@ -3,13 +3,13 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { SFVSimulationRunner } from '../src/simulation/SFVSimulationRunner.js';
-import { SFVCurrentVideoRule } from '../src/rules/SFVCurrentVideoRule.js';
-import { SFVMultiVideoPrefetchRule } from '../src/rules/SFVMultiVideoPrefetchRule.js';
+import { getRule } from '../src/rules/registry.js';
 import {
+  browserOnlySettings,
   validateExperimentSpec,
-  loadAndResolveDataset,
   SFV_EXPERIMENT_SCHEMA_VERSION
 } from '../src/experiment/SFVExperimentSpec.js';
+import { loadAndResolveDataset } from '../src/experiment/SFVDatasetLoader.js';
 import { writeCompactEventArtifacts, networkCapacityEvents } from './compact-event-artifacts.mjs';
 
 const projectRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -62,18 +62,30 @@ function resolveTraceFiles(spec, baseDirectory) {
 }
 
 /** Versioned standalone experiment entry point for command-line and library callers. */
+/**
+ * Rule name and settings of each session of a validated experiment, as the runner gets them. The
+ * rule parameters come from `abr.config`, else from `config.rule`, else from `timingDefaults.rule`.
+ */
+export function experimentSessions(spec) {
+  return spec.sessions.map(session => ({
+    rule: session.abr.name,
+    config: {
+      ...(session.config ?? {}),
+      rule: structuredClone(
+        session.abr.config ?? session.config?.rule ?? spec.timingDefaults?.rule ?? {}
+      )
+    }
+  }));
+}
+
 export function runExperiment(inputSpec, outputDirectory, { sourcePath = null } = {}) {
   if (!outputDirectory) throw new TypeError('output directory is required');
   const validated = validateExperimentSpec(inputSpec);
   const baseDirectory = sourcePath ? path.dirname(path.resolve(sourcePath)) : process.cwd();
   const spec = resolveTraceFiles(validated, baseDirectory);
   const content = loadAndResolveDataset(spec, { defaultDatasetPath, baseDirectory });
-  const sessions = spec.sessions.map(session => {
-    const Rule = session.abr.name === 'current' ? SFVCurrentVideoRule : SFVMultiVideoPrefetchRule;
-    const config = {
-      ...(session.config ?? {}),
-      rule: structuredClone(session.abr.config ?? session.config?.rule ?? {})
-    };
+  const sessions = experimentSessions(spec).map(({ rule, config }) => {
+    const Rule = getRule(rule);
     return { ruleFactory: () => new Rule(), config };
   });
   const runner = new SFVSimulationRunner({
@@ -193,7 +205,13 @@ export function runExperiment(inputSpec, outputDirectory, { sourcePath = null } 
   };
   writeJson('summary.json', summary);
   writeJson('experiment-manifest.json', manifest);
-  return { summary, manifest, resolvedConfig };
+  return {
+    summary,
+    manifest,
+    resolvedConfig,
+    drawnSessionTimings: runner.drawnSessionTimings,
+    browserOnlySettings: browserOnlySettings(spec)
+  };
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
@@ -205,6 +223,23 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     try {
       const spec = JSON.parse(fs.readFileSync(specPath, 'utf8'));
       const result = runExperiment(spec, outputDirectory, { sourcePath: specPath });
+      for (const message of result.browserOnlySettings) console.error(`Note: ${message}`);
+      const seconds = value => value.toFixed(2);
+      for (const drawn of result.drawnSessionTimings) {
+        const parts = [];
+        if (drawn.startTimeS !== undefined)
+          parts.push(
+            `start ${seconds(drawn.startTimeS)} s from [${drawn.startWindowS.map(seconds).join(', ')}]`
+          );
+        if (drawn.durationS !== undefined)
+          parts.push(
+            `duration ${seconds(drawn.durationS)} s from [${drawn.durationRangeS.map(seconds).join(', ')}]`
+          );
+        // stderr, so that stdout stays plain JSON.
+        console.error(
+          `sessions[${drawn.index}]: not set, drawn from the seed: ${parts.join('; ')}`
+        );
+      }
       console.log(JSON.stringify(result.summary, null, 2));
     } catch (error) {
       console.error(error.stack ?? String(error));

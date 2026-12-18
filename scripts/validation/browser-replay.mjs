@@ -15,6 +15,16 @@ const fail = message => {
   throw new TypeError(`Browser replay input: ${message}`);
 };
 
+/** Capacity trace as seen from `startS` on, with that moment as time 0. */
+function traceFrom(trace, startS) {
+  if (!(startS > 0)) return trace;
+  const before = trace.filter(([timeS]) => timeS <= startS);
+  return [
+    [0, before.at(-1)[1]],
+    ...trace.filter(([timeS]) => timeS > startS).map(([timeS, mbps]) => [timeS - startS, mbps])
+  ];
+}
+
 /** Build a one-UE DES input from a *completed* browser export, using observed swipe times.
  * Do not infer a network trace from throughput measured after the run: use the
  * resolved, explicitly configured HTTP emulator profile that generated the bytes.
@@ -32,7 +42,9 @@ export function buildBrowserReplayInput(browser, { useBrowserPlaybackTiming = tr
   const profile = browser.browserExperiment?.profile;
   if (!profile?.configuration)
     fail('missing browserExperiment.profile.configuration (export Full Session JSON)');
-  const cfg = validateBrowserExperimentConfig(profile.configuration);
+  const cfg = validateBrowserExperimentConfig(profile.configuration, {
+    onWarning: () => {} // Earlier recordings may use deprecated names.
+  });
   if (browser.browserExperiment?.cacheIsolation?.mode !== 'http-no-store') {
     fail('export lacks cache-isolation evidence; record a browser session with cache diagnostics');
   }
@@ -45,13 +57,14 @@ export function buildBrowserReplayInput(browser, { useBrowserPlaybackTiming = tr
   ) {
     fail('replay needs an enabled, resolved capacity trace or fixed capacity AND latencyMs');
   }
-  if (network.faults?.length)
+  if (network.httpFaults?.length || network.faults?.some(fault => 'pathIncludes' in fault))
     fail('HTTP path-based fault injection is not portable to DES fault selectors');
   const serverProfile = browser.browserExperiment?.serverNetwork?.profile;
   if (!serverProfile) fail('export lacks the server emulator profile');
   const planned = {
     capacityTrace: network.capacityTrace ?? [[0, network.capacityMbps]],
-    latencyMs: network.latencyMs
+    latencyMs: network.latencyMs,
+    ...(network.faults?.length ? { faults: network.faults } : {})
   };
   if (
     JSON.stringify(serverProfile.capacityTrace ?? [[0, serverProfile.capacityMbps]]) !==
@@ -60,6 +73,12 @@ export function buildBrowserReplayInput(browser, { useBrowserPlaybackTiming = tr
   ) {
     fail('server emulator profile does not match the resolved browser configuration');
   }
+  // Replay time starts with the session, the trace with the experiment. Recordings without
+  // resolvedSession started both together.
+  planned.capacityTrace = traceFrom(
+    planned.capacityTrace,
+    profile.resolvedSession?.startTimeS ?? 0
+  );
   // The standalone simulator resolves the packaged fixtures by videoId. Reject
   // arbitrary browser media so a mismatched dataset cannot silently appear valid.
   for (const item of cfg.playlist) {
@@ -134,10 +153,7 @@ export function buildBrowserReplayInput(browser, { useBrowserPlaybackTiming = tr
           cache,
           ...(playbackTiming ? { playbackTiming } : {}),
           scheduling: cfg.scheduling,
-          requestRetry: {
-            maxRetries: cfg.requestRetry.maxRetries,
-            delayS: cfg.requestRetry.delayMs / 1000
-          },
+          requestRetry: cfg.requestRetry,
           diagnostics: { abrDecisions: true }
         }
       }

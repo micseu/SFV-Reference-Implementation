@@ -61,7 +61,11 @@ test('HTTP 404 is terminal even when transient retries are enabled', async t => 
   await until(() => manager.get(id).state === 'FAILED');
   await delay(60);
   assert.equal(hits, 1);
-  assert.equal(manager.list().length, 1);
+  // No retry is pending; the resource only waits until a rule may request it again.
+  assert.deepEqual(
+    manager.list().map(request => request.failureBackoff ?? false),
+    [false, true]
+  );
 });
 
 test('truncated HTTP response is a failed transfer, never a cached segment', async t => {

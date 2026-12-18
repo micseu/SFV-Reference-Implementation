@@ -1,6 +1,9 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { PARAMETER_DEFAULTS } from '../../src/core/SFVParameters.js';
+
+const DEFAULTS = PARAMETER_DEFAULTS.abr;
 
 const finite = n => typeof n === 'number' && Number.isFinite(n);
 const load = filename => JSON.parse(fs.readFileSync(filename, 'utf8'));
@@ -115,9 +118,14 @@ export function stallDiagnostics(result, scenario) {
 }
 function normalizedBrowserNetwork(browser) {
   const events = browser.compactEventLog?.events ?? [];
-  return events
-    .filter(e => e.eventType === 'NETWORK_CAPACITY_CHANGED' && finite(e.timestampS))
-    .map(e => e.timestampS);
+  return (
+    events
+      // Changes before the session start (negative times) are part of its initial capacity.
+      .filter(
+        e => e.eventType === 'NETWORK_CAPACITY_CHANGED' && finite(e.timestampS) && e.timestampS > 0
+      )
+      .map(e => e.timestampS)
+  );
 }
 function resources(left, right) {
   const a = byKey(completed(left)),
@@ -178,8 +186,12 @@ export function prefetchDiagnostics(result, scenario) {
     ])
   );
   const limits = scenario.abr.config;
-  const mps = limits.max_preload_segments ?? limits.maxPreloadSegments ?? 6;
-  const pspv = limits.preload_segments_per_video ?? limits.preloadSegmentsPerVideo ?? 2;
+  const mps =
+    limits.max_preload_segments ?? limits.maxPreloadSegments ?? DEFAULTS.max_preload_segments;
+  const pspv =
+    limits.preload_segments_per_video ??
+    limits.preloadSegmentsPerVideo ??
+    DEFAULTS.preload_segments_per_video;
   const reused = [];
   for (const videoId of future) {
     const swipe = (result.events ?? []).find(

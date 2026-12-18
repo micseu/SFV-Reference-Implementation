@@ -1,5 +1,8 @@
 import { REQUEST_STATE } from '../core/constants.js';
+import { PARAMETER_DEFAULTS } from '../core/SFVParameters.js';
+import { injectedFailure } from '../request/SFVFaults.js';
 
+const DEFAULTS = PARAMETER_DEFAULTS.network;
 const EPS = 1e-9;
 
 /**
@@ -13,15 +16,15 @@ export class SFVSharedNetworkTransport {
   constructor({
     capacityMbps,
     capacityTrace,
-    latencyMs = 50,
-    cancelTailBytes = 0,
-    cancelTailMs = 0,
+    latencyMs = DEFAULTS.latencyMs,
+    cancelTailBytes = DEFAULTS.cancelTailBytes,
+    cancelTailMs = DEFAULTS.cancelTailMs,
     faults = []
   } = {}) {
     if (capacityMbps !== undefined && capacityTrace !== undefined) {
       throw new TypeError('Specify capacityMbps or capacityTrace, not both');
     }
-    const entries = capacityTrace ?? [[0, capacityMbps ?? 8]];
+    const entries = capacityTrace ?? [[0, capacityMbps ?? DEFAULTS.capacityMbps]];
     if (
       !Array.isArray(entries) ||
       entries.length === 0 ||
@@ -81,18 +84,11 @@ export class SFVSharedNetworkTransport {
     ) {
       throw new TypeError('Request ID must be unique and bytesTotal must be positive and finite');
     }
-    const fault = this.faults.find(f =>
-      ['videoId', 'resourceType', 'representationId', 'segmentIndex', 'attempt'].every(
-        k =>
-          f[k] === undefined ||
-          (k === 'attempt' ? f[k] === (request.retryAttempt ?? 0) : f[k] === request.resource?.[k])
-      )
-    );
     const r = {
       ...request,
       ueIndex: ueId,
       state: REQUEST_STATE.ACTIVE,
-      failure: fault?.reason ?? (fault ? 'INJECTED_FAILURE' : null),
+      failure: injectedFailure(this.faults, request),
       startTime: now,
       readyAt: now + this.latencyS,
       firstByteTime: null,

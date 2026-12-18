@@ -12,6 +12,7 @@
     "lint:fix": "eslint . --fix",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
+    "docs:parameters": "node scripts/generate-parameter-docs.mjs",
     "simulate:b1": "node scripts/run-simulation.mjs current",
     "simulate:b2": "node scripts/run-simulation.mjs prefetch",
     "simulate:multi-ue": "node scripts/run-multi-ue.mjs",

@@ -23,7 +23,9 @@ export function contextFromSnapshot(s) {
     getBufferRanges: videoId =>
       videoId === s.currentVideo.videoId
         ? structuredClone(s.currentVideo.playback?.bufferRanges ?? [])
-        : []
+        : [],
+    // Snapshots recorded before CSP fields were captured have none; treat them as L0.
+    getCspFields: () => structuredClone(s.cspFields ?? null)
   };
 }
 export function snapshotContext(ctx) {
@@ -37,6 +39,7 @@ export function snapshotContext(ctx) {
     inFlightRequests: ctx.getInFlightRequests(),
     networkHistory: ctx.getNetworkHistory(),
     userHistory: ctx.getUserHistory(),
-    playbackHistory: ctx.getPlaybackHistory()
+    playbackHistory: ctx.getPlaybackHistory(),
+    cspFields: ctx.getCspFields()
   };
 }

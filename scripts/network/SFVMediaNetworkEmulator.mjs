@@ -1,5 +1,8 @@
 import fs from 'node:fs';
 import { performance } from 'node:perf_hooks';
+import { PARAMETER_DEFAULTS } from '../../src/core/SFVParameters.js';
+
+const DEFAULTS = PARAMETER_DEFAULTS.network;
 
 /** HTTP response-rate emulator for local tests; not a packet/TCP/QUIC emulator. */
 export class SFVMediaNetworkEmulator {
@@ -13,8 +16,15 @@ export class SFVMediaNetworkEmulator {
     this.timer = null;
     this.lastTick = this.now();
   }
-  configure({ capacityTrace, capacityMbps, latencyMs = 0, faults = [] } = {}) {
-    const trace = capacityTrace ?? [[0, capacityMbps ?? 8]];
+  /** `httpFaults` act on HTTP responses; `faults` is the earlier name. */
+  configure({
+    capacityTrace,
+    capacityMbps,
+    latencyMs = DEFAULTS.latencyMs,
+    faults = [],
+    httpFaults = faults
+  } = {}) {
+    const trace = capacityTrace ?? [[0, capacityMbps ?? DEFAULTS.capacityMbps]];
     if (
       !Array.isArray(trace) ||
       !trace.length ||
@@ -33,8 +43,8 @@ export class SFVMediaNetworkEmulator {
       throw new TypeError('Invalid capacity trace');
     if (!Number.isFinite(latencyMs) || latencyMs < 0) throw new TypeError('Invalid latencyMs');
     if (
-      !Array.isArray(faults) ||
-      faults.some(
+      !Array.isArray(httpFaults) ||
+      httpFaults.some(
         f =>
           typeof f.pathIncludes !== 'string' ||
           (f.status !== undefined &&
@@ -50,7 +60,7 @@ export class SFVMediaNetworkEmulator {
     this.profile = {
       capacityTrace: structuredClone(trace),
       latencyMs,
-      faults: structuredClone(faults)
+      faults: structuredClone(httpFaults)
     };
     this.startedAt = this.now();
     this.lastTick = this.startedAt;

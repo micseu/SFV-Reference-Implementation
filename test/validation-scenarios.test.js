@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import { validateBrowserExperimentConfig } from '../src/browser/SFVBrowserExperimentConfig.js';
 import {
   prepareScenarios,
   fixtureAlignedDataset
@@ -20,7 +21,8 @@ const scenario = JSON.parse(
 const approx = (x, y, tolerance = 1e-8) => assert.ok(Math.abs(x - y) < tolerance, `${x} !== ${y}`);
 
 test('one canonical scenario yields fixture- and clock-compatible browser/one-UE/two-UE inputs', () => {
-  const { browser, one, two } = prepareScenarios(scenario);
+  const { browser: file, one, two } = prepareScenarios(scenario);
+  const browser = validateBrowserExperimentConfig(file);
   assert.equal(browser.abr.name, one.sessions[0].abr.name);
   assert.deepEqual(browser.network.capacityTrace, one.network.capacityTrace);
   assert.deepEqual(one.network, two.network);
@@ -149,7 +151,8 @@ test('browser comparator rejects missing browser telemetry rather than treating 
 });
 
 test('browser comparator accepts perfectly matched synthetic inputs without pretending to execute MSE', () => {
-  const { browser, one } = prepareScenarios(scenario);
+  const { browser: file, one } = prepareScenarios(scenario);
+  const browser = validateBrowserExperimentConfig(file);
   const runner = new SFVSimulationRunner({
     dataset: one.content.dataset,
     sessions: [
@@ -216,9 +219,12 @@ test('B1 simulation produces exactly one segment-boundary decision per video and
 });
 
 test('B2 prepared scenario has identical content, ABR, capacity trace, session timing and user swipes', () => {
-  const { browser, one, two } = prepareScenarios(b2Scenario);
+  const { browser: file, one, two } = prepareScenarios(b2Scenario);
+  const browser = validateBrowserExperimentConfig(file);
   assert.equal(browser.abr.name, 'prefetch');
-  assert.deepEqual(browser.abr.config, one.sessions[0].abr.config);
+  // The browser configuration also states the defaults that the scenario leaves out.
+  for (const [name, value] of Object.entries(one.sessions[0].abr.config))
+    assert.equal(browser.abr.config[name], value, name);
   assert.deepEqual(one.sessions[0].abr, two.sessions[1].abr);
   assert.deepEqual(browser.network.capacityTrace, one.network.capacityTrace);
   assert.deepEqual(one.network, two.network);
@@ -266,7 +272,8 @@ test('B2 1-UE/2-UE report verifies shared capacity, request symmetry, prefetch b
 });
 
 test('B2 browser comparator reports missing prefetch rather than calling it parity', () => {
-  const { browser, one } = prepareScenarios(b2Scenario);
+  const { browser: file, one } = prepareScenarios(b2Scenario);
+  const browser = validateBrowserExperimentConfig(file);
   const runner = new SFVSimulationRunner({
     dataset: one.content.dataset,
     sessions: [
@@ -311,7 +318,8 @@ const forcedStallScenarios = ['b1', 'b2'].map(algorithm => ({
 
 for (const { algorithm, scenario: forcedScenario } of forcedStallScenarios) {
   test(`${algorithm.toUpperCase()}: forced-capacity-drop scenario produces post-start stalls, recovery and symmetric concurrent UEs`, () => {
-    const { browser, one, two } = prepareScenarios(forcedScenario);
+    const { browser: file, one, two } = prepareScenarios(forcedScenario);
+    const browser = validateBrowserExperimentConfig(file);
     const factory = algorithm === 'b1' ? SFVCurrentVideoRule : SFVMultiVideoPrefetchRule;
     const run = spec => {
       const runner = new SFVSimulationRunner({

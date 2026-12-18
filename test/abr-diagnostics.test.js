@@ -7,6 +7,7 @@ import { SFVRulesContext } from '../src/core/SFVRulesContext.js';
 import { SFVCurrentVideoRule } from '../src/rules/SFVCurrentVideoRule.js';
 import { SFVMultiVideoPrefetchRule } from '../src/rules/SFVMultiVideoPrefetchRule.js';
 import { replayRecordedDecision } from '../src/core/SFVDecisionDiagnostics.js';
+import { contextFromSnapshot } from '../src/rulehost/contextFromSnapshot.js';
 import {
   replaySessionDecisions,
   compareDecisionInputs
@@ -17,6 +18,7 @@ import {
   filterCompactEventLog
 } from '../src/output/SFVCompactEventLog.js';
 import { validateBrowserExperimentConfig } from '../src/browser/SFVBrowserExperimentConfig.js';
+import { SFVSimulationController } from '../src/simulation/SFVSimulationController.js';
 import { prepareScenarios } from '../scripts/validation/prepare-scenarios.mjs';
 
 function setup(Rule, enabled = true) {
@@ -85,6 +87,59 @@ for (const [name, Rule] of [
   });
 }
 
+const dataset = JSON.parse(
+  fs.readFileSync(new URL('../fixtures/content/content.json', import.meta.url), 'utf8')
+);
+
+for (const [name, Rule] of [
+  ['B1', SFVCurrentVideoRule],
+  ['B2', SFVMultiVideoPrefetchRule]
+]) {
+  test(`${name}: recorded decisions replay exactly while a CSP plan rate caps quality`, () => {
+    const run = planMbps => {
+      const controller = new SFVSimulationController({
+        dataset,
+        rule: new Rule(),
+        config: {
+          maxTimeS: 5,
+          transport: { capacityMbps: 8 },
+          diagnostics: { abrDecisions: true }
+        }
+      });
+      if (planMbps !== null)
+        controller.applyCspUpdate({ updated_at_s: 0, plan_downlink_mbps: planMbps }, 0);
+      const { events } = controller.run();
+      const diagnostics = events
+        .filter(e => e.eventType === 'ABR_DECISION_DIAGNOSTIC')
+        .map(e => e.diagnostic);
+      const fetched = diagnostics
+        .flatMap(d => d.decision.actions)
+        .filter(a => a.actionType === 'FETCH_MEDIA')
+        .map(a => a.representationId);
+      return { diagnostics, fetched };
+    };
+    const capped = run(0.4);
+    // The cap must change the outcome, otherwise the replay would pass without CSP fields too.
+    assert.notDeepEqual(capped.fetched, run(null).fetched);
+    assert.ok(capped.diagnostics.length > 0);
+    for (const diagnostic of capped.diagnostics) {
+      assert.equal(diagnostic.context.cspFields.plan_downlink_mbps, 0.4);
+      const replay = replayRecordedDecision(diagnostic, Rule);
+      assert.deepEqual(replay.actual, replay.expected);
+    }
+  });
+}
+
+test('a snapshot recorded without CSP fields replays as L0', () => {
+  const { events } = setup(SFVCurrentVideoRule);
+  const { diagnostic } = events.find(e => e.eventType === 'ABR_DECISION_DIAGNOSTIC');
+  assert.equal(diagnostic.context.cspFields, null);
+  const older = structuredClone(diagnostic);
+  delete older.context.cspFields;
+  assert.equal(contextFromSnapshot(older.context).getCspFields(), null);
+  assert.equal(replayRecordedDecision(older, SFVCurrentVideoRule).passed, true);
+});
+
 test('diagnostic comparison reports original evidence boundaries and missing browser snapshots', () => {
   const sim = setup(SFVCurrentVideoRule);
   const incomplete = { events: sim.events.filter(e => e.eventType !== 'ABR_DECISION_DIAGNOSTIC') };
@@ -140,7 +195,7 @@ test('scenario generator preserves original B1 and B2 baseline files and enables
     );
     assert.notDeepEqual(baseline.capacityTrace, stalling.capacityTrace);
     const { browser, one } = prepareScenarios({ ...baseline, diagnostics: { abrDecisions: true } });
-    assert.equal(browser.diagnostics.abrDecisions, true);
+    assert.equal(browser.sessions[0].config.diagnostics.abrDecisions, true);
     assert.equal(one.sessions[0].config.diagnostics.abrDecisions, true);
   }
 });
@@ -149,7 +204,7 @@ test('browser JSON diagnostic config validation is strict and defaults to off', 
   const baseline = JSON.parse(
     fs.readFileSync(new URL('../scenarios/validation/scenario-b1-v1.json', import.meta.url))
   );
-  const browser = prepareScenarios(baseline).browser;
+  const browser = validateBrowserExperimentConfig(prepareScenarios(baseline).browser);
   assert.equal(browser.diagnostics.abrDecisions, false);
   assert.throws(
     () => validateBrowserExperimentConfig({ ...browser, diagnostics: { abrDecisions: 'yes' } }),

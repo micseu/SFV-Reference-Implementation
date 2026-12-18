@@ -1,3 +1,5 @@
+import { PARAMETERS, PARAMETER_DEFAULTS } from '../../core/SFVParameters.js';
+
 /**
  * Deterministic experiment generators. No Math.random, Date, or host clock.
  * A sequence generator consumes values once; a seeded generator can be snapshotted.
@@ -98,11 +100,11 @@ export function resolveCapacityGenerator(model) {
     choices.some(c => !Number.isFinite(c) || c < 0) ||
     !Number.isInteger(model.changes) ||
     model.changes < 0 ||
-    model.changes > 100000
+    model.changes > PARAMETERS.capacityGenerator.changes.max
   ) {
     throw new TypeError('Invalid seeded capacity generator choices or changes');
   }
-  const random = new SFVSeededGenerator(model.seed ?? 1);
+  const random = new SFVSeededGenerator(model.seed ?? PARAMETER_DEFAULTS.capacityGenerator.seed);
   const trace = [[0, random.choose(choices)]];
   let time = 0;
   for (let i = 0; i < model.changes; i += 1) {
@@ -113,7 +115,7 @@ export function resolveCapacityGenerator(model) {
     trace,
     metadata: {
       type: 'seeded',
-      seed: model.seed ?? 1,
+      seed: model.seed ?? PARAMETER_DEFAULTS.capacityGenerator.seed,
       changes: model.changes,
       capacityChoicesMbps: structuredClone(choices),
       holdDurationRangeS: structuredClone(duration)

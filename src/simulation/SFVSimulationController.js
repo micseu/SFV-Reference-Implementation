@@ -12,10 +12,18 @@ import { SFVAbrController } from '../core/SFVAbrController.js';
 import { ACTION, MANIFEST_STATE } from '../core/constants.js';
 import { SFVSessionRecordBuilder } from '../output/SFVSessionRecordBuilder.js';
 import { normalizeSchedulingConfig } from '../core/SFVConfig.js';
+import { PARAMETER_DEFAULTS } from '../core/SFVParameters.js';
 import { resolveSessionTiming } from './SFVSessionTiming.js';
 import { resolveUserInteractions, resolveCapacityGenerator } from './generators/SFVGenerators.js';
 import { cspFieldsEqual, normalizeCspFields } from '../core/SFVCspFields.js';
 import { SFVCapReportEmitter, buildCapReportFromSession } from '../core/SFVCapReport.js';
+
+/** Retry settings with the defaults applied; a caller in milliseconds keeps its `delayMs`. */
+function effectiveRetry(config) {
+  const retry = { ...PARAMETER_DEFAULTS.requestRetry, ...config };
+  if (config?.delayMs !== undefined && config.delayS === undefined) delete retry.delayS;
+  return retry;
+}
 
 export class SFVSimulationController {
   constructor({ dataset, rule, config = {}, transport = null, requestIdPrefix = 'r' }) {
@@ -25,18 +33,15 @@ export class SFVSimulationController {
       runId: 'run-1',
       sessionId: 'ue-0',
       ueId: 0,
-      seed: 1,
+      seed: PARAMETER_DEFAULTS.session.seed,
       playerBehavior: rule.name,
       latencyMeasurementSource: 'simulated_playback_started',
-      transport: {
-        capacityMbps: 8,
-        latencyMs: 50,
-        cancelTailBytes: 0,
-        cancelTailMs: 0,
-        ...(config.transport ?? {})
-      },
       rule: {},
       ...config,
+      // With the defaults applied, so that the session record states the settings in effect.
+      transport: { ...PARAMETER_DEFAULTS.transport, ...(config.transport ?? {}) },
+      cache: { ...PARAMETER_DEFAULTS.cache, ...(config.cache ?? {}) },
+      requestRetry: effectiveRetry(config.requestRetry),
       scheduling
     };
 
@@ -79,7 +84,7 @@ export class SFVSimulationController {
     this.userEvents = [];
     this.playbackEvents = [];
     this.playbackSnapshots = {};
-    this.maxTimeS = this.config.maxTimeS ?? 30;
+    this.maxTimeS = this.config.maxTimeS ?? PARAMETER_DEFAULTS.session.maxTimeS;
     if (!Number.isFinite(this.maxTimeS) || this.maxTimeS <= 0) {
       throw new TypeError('maxTimeS must be a positive finite experiment cutoff');
     }
@@ -853,6 +858,7 @@ export class SFVSimulationController {
     const cancellationEvents = this.config.scheduling.swipeCancellation
       ? this.requestManager.cancelPlaybackRequestsForVideo(fromVideoId, now)
       : [];
+    this.requestManager.clearFailureBackoff(toVideoId, now);
     this.#activateCurrent();
     return [event, ...cancellationEvents];
   }

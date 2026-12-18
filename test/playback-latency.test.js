@@ -87,6 +87,8 @@ test('session builder retains legacy activation-to-start delay and adds user-fac
     userEvents: [e('SWIPE', 8, 'v1', { fromVideoId: 'v1', toVideoId: 'v2' })]
   });
   assert.equal(record.videos[0].initial_loading_delay_s, 5);
+  assert.equal(record.videos[0].initial_loading_reference, 'video_activated');
+  assert.equal(record.videos[1].initial_loading_reference, 'swipe');
   assert.equal(record.videos[0].play_request_to_playback_delay_s, 1);
   assert.ok(Math.abs(record.videos[1].swipe_to_playback_delay_s - 0.3) < 1e-9);
   assert.equal(record.session_summary.initial_playback_delay_s, 1);
@@ -113,6 +115,7 @@ test('simulator exposes existing activation delay plus new play/swipe intent tim
     true
   );
   assert.equal(latency.initial.delay_s, result.sessionRecord.videos[0].initial_loading_delay_s);
+  assert.equal(result.sessionRecord.videos[0].initial_loading_reference, 'session_start');
   assert.equal(latency.swipe_to_playback.length, 1);
   if (latency.swipe_to_playback[0].status === 'started') {
     assert.ok(
@@ -183,6 +186,19 @@ test('browser records actual play() intent, ignores pre-start waiting, and measu
       Math.abs(out.sessionRecord.playback_latency.swipe_to_playback[0].delay_s - 0.35) < 1e-9
     );
     assert.equal(out.events.filter(ev => ev.eventType === 'PLAYBACK_STARTED').length, 2);
+    // Activation is the user's action, as in the simulator, not the readiness of the slot.
+    assert.deepEqual(
+      out.events.filter(ev => ev.eventType === 'VIDEO_ACTIVATED').map(ev => [ev.videoId, ev.time]),
+      [
+        ['v1', 0],
+        ['v2', 3]
+      ]
+    );
+    const [first, second] = out.sessionRecord.videos;
+    assert.ok(Math.abs(first.initial_loading_delay_s - 2.4) < 1e-9);
+    assert.equal(first.initial_loading_reference, 'session_start');
+    assert.ok(Math.abs(second.initial_loading_delay_s - 0.35) < 1e-9);
+    assert.equal(second.initial_loading_reference, 'swipe');
     assert.equal(out.sessionRecord.videos[0].stall_count, 0);
   } finally {
     controller.stop();

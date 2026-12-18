@@ -1,4 +1,6 @@
 import { normalizeRetryPolicy, isRetryableHttpError } from '../request/SFVRetryPolicy.js';
+import { SFVFailureBackoff } from '../request/SFVFailureBackoff.js';
+import { injectedFailure } from '../request/SFVFaults.js';
 import { ACTION, REQUEST_STATE } from '../core/constants.js';
 import { resourceKey } from '../media/resourceKey.js';
 
@@ -12,12 +14,16 @@ export class SFVBrowserRequestManager {
     onEvent = () => {},
     now = () => performance.now() / 1000,
     maxConcurrentRequests = Infinity,
-    retry = {}
+    retry = {},
+    faults = []
   }) {
     Object.assign(this, { catalog, store, transport, resolveRequest, onEvent, now });
     this.requests = new Map();
     this.retry = normalizeRetryPolicy(retry);
+    this.faults = structuredClone(faults);
     this.retryTimers = new Map();
+    this.failureBackoff = new SFVFailureBackoff(this.retry.backoff);
+    this.backoffs = new Map();
     this.stopped = false;
     this.counter = 1;
     if (
@@ -44,7 +50,18 @@ export class SFVBrowserRequestManager {
       startTime: null,
       firstByteTime: null
     }));
-    return [...actual, ...pending];
+    const waiting = [...this.backoffs].map(([waitId, entry]) => ({
+      requestId: waitId,
+      resource: structuredClone(entry.resource),
+      state: REQUEST_STATE.QUEUED,
+      failureBackoff: true,
+      bytesDelivered: 0,
+      finalBytesDelivered: 0,
+      queuedAt: entry.since,
+      startTime: null,
+      firstByteTime: null
+    }));
+    return [...actual, ...pending, ...waiting];
   }
   get(requestId) {
     const r = this.requests.get(requestId);
@@ -176,6 +193,13 @@ export class SFVBrowserRequestManager {
               this.#pump();
               return;
             }
+            // As in the simulator, an injected fault takes effect after the complete transfer.
+            const failure = injectedFailure(this.faults, r);
+            if (failure !== null) {
+              this.#fail(requestId, failure, { injected: true });
+              this.#pump();
+              return;
+            }
             try {
               if (r.resource.resourceType === 'manifest') {
                 const parsed = this.catalog.resolver.parse(
@@ -208,6 +232,7 @@ export class SFVBrowserRequestManager {
                   });
                 }
               }
+              this.failureBackoff.succeed(r.resource);
               r.state = REQUEST_STATE.COMPLETED;
               r.endTime = this.now();
               r.finalBytesDelivered = bytes.byteLength;
@@ -220,7 +245,7 @@ export class SFVBrowserRequestManager {
                 triggerDecision: r.cacheAdmitted !== false
               });
             } catch (error) {
-              this.#fail(requestId, error, false);
+              this.#fail(requestId, error, { retryable: false });
             }
             this.#pump();
           })
@@ -246,14 +271,20 @@ export class SFVBrowserRequestManager {
       this.pumping = false;
     }
   }
-  #fail(requestId, error, retryable = true) {
+  #fail(requestId, error, { retryable = true, injected = false } = {}) {
     const r = this.requests.get(requestId);
     if (!r || ['COMPLETED', 'FAILED', 'CANCELLED'].includes(r.state)) return;
     r.state = REQUEST_STATE.FAILED;
     r.endTime = this.now();
     r.finalBytesDelivered = r.bytesDelivered;
     if (r.resource.resourceType === 'manifest') this.catalog.markManifestFailed(r.resource.videoId);
-    if (retryable && isRetryableHttpError(error)) this.#scheduleRetry(r);
+    const canRetry =
+      (injected || (retryable && isRetryableHttpError(error))) &&
+      r.retryAttempt < this.retry.maxRetries;
+    if (this.stopped) {
+      // No retry and no wait.
+    } else if (canRetry) this.#scheduleRetry(r);
+    else this.#startBackoff(r);
     this.#emit({
       eventType: 'REQUEST_FAILED',
       requestId,
@@ -264,7 +295,6 @@ export class SFVBrowserRequestManager {
     });
   }
   #scheduleRetry(request) {
-    if (this.stopped || request.retryAttempt >= this.retry.maxRetries) return;
     const { requestId, resource, retryAttempt, originalAction } = request;
     const nextAttempt = retryAttempt + 1;
     this.#emit({
@@ -300,6 +330,44 @@ export class SFVBrowserRequestManager {
       retryAttempt: nextAttempt,
       queuedAt
     });
+  }
+  #startBackoff({ requestId, resource }) {
+    const { failures, wait } = this.failureBackoff.fail(resource);
+    if (wait > 0) {
+      const waitId = `failure-backoff-${requestId}`;
+      const timer = setTimeout(
+        () => this.#endBackoffs(id => id === waitId, { triggerDecision: true }),
+        wait
+      );
+      this.backoffs.set(waitId, { timer, resource, since: this.now() });
+      this.#emit({
+        eventType: 'RETRY_BACKOFF_STARTED',
+        requestId,
+        resource,
+        failures,
+        delayMs: wait,
+        triggerDecision: false
+      });
+    } else if (resource.resourceType === 'manifest')
+      this.catalog.resetFailedManifest(resource.videoId);
+  }
+  /** End matching waits, so that the rule may request these resources again. */
+  #endBackoffs(matches, { triggerDecision = false } = {}) {
+    let ended = 0;
+    for (const [waitId, { timer, resource }] of [...this.backoffs]) {
+      if (!matches(waitId, resource)) continue;
+      clearTimeout(timer);
+      this.backoffs.delete(waitId);
+      if (resource.resourceType === 'manifest') this.catalog.resetFailedManifest(resource.videoId);
+      this.#emit({ eventType: 'RETRY_BACKOFF_ENDED', resource, triggerDecision });
+      ended += 1;
+    }
+    return ended;
+  }
+  /** The user opened this video: earlier failures must not delay its requests. */
+  clearFailureBackoff(videoId) {
+    this.failureBackoff.forgetVideo(videoId);
+    this.#endBackoffs((_, resource) => resource.videoId === videoId);
   }
   #cancelRetriesForVideo(videoId) {
     for (const [requestId, entry] of this.retryTimers) {
@@ -341,6 +409,7 @@ export class SFVBrowserRequestManager {
     });
   }
   abort(requestId, cause = 'RULE') {
+    if (this.#endBackoffs(waitId => waitId === requestId, { triggerDecision: true })) return true;
     const pending = [...this.retryTimers.entries()].find(
       ([, entry]) => entry.retryId === requestId
     );
@@ -431,6 +500,7 @@ export class SFVBrowserRequestManager {
   }
   cancelPlaybackRequestsForVideo(videoId) {
     this.#cancelRetriesForVideo(videoId);
+    this.#endBackoffs((_, resource) => resource.videoId === videoId);
     return this.list()
       .filter(
         r =>
@@ -454,6 +524,8 @@ export class SFVBrowserRequestManager {
       });
     }
     this.retryTimers.clear();
+    for (const { timer } of this.backoffs.values()) clearTimeout(timer);
+    this.backoffs.clear();
     this.transport.reset();
     for (const r of this.requests.values()) {
       if (r.state === REQUEST_STATE.QUEUED) {

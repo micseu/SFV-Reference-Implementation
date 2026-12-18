@@ -1,8 +1,11 @@
+import { PARAMETER_DEFAULTS } from '../core/SFVParameters.js';
 import { resourceKey } from './resourceKey.js';
 
 /** Shared logical cache. Admission happens AFTER a completed transfer; no ABR or request policy. */
 export class SFVSegmentStore {
-  constructor({ maxBytes = Infinity } = {}) {
+  /** `maxBytes: null` means unlimited, as in JSON experiments. */
+  constructor({ maxBytes = null } = {}) {
+    maxBytes ??= PARAMETER_DEFAULTS.cache.maxBytes;
     if (maxBytes !== Infinity && (!Number.isSafeInteger(maxBytes) || maxBytes < 0)) {
       throw new TypeError('cache.maxBytes must be a non-negative safe integer or Infinity');
     }

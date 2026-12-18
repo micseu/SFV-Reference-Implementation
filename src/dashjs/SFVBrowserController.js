@@ -11,6 +11,7 @@ import { SFVObservationStore } from '../core/SFVObservationStore.js';
 import { SFVRulesContext } from '../core/SFVRulesContext.js';
 import { SFVAbrController } from '../core/SFVAbrController.js';
 import { normalizeSchedulingConfig } from '../core/SFVConfig.js';
+import { PARAMETER_DEFAULTS } from '../core/SFVParameters.js';
 import { ACTION, MANIFEST_STATE } from '../core/constants.js';
 import { SFVSessionRecordBuilder } from '../output/SFVSessionRecordBuilder.js';
 import { cspFieldsEqual, normalizeCspFields } from '../core/SFVCspFields.js';
@@ -38,9 +39,9 @@ export class SFVBrowserController {
     this.onAutoplayBlocked = onAutoplayBlocked;
     this.config = {
       runId: 'browser-run',
-      sessionId: 'browser-ue-0',
+      sessionId: 'ue-0',
       ueId: 0,
-      seed: 1,
+      seed: PARAMETER_DEFAULTS.session.seed,
       rule: {},
       playerBehavior: rule.name,
       networkBackend: 'real_http',
@@ -83,8 +84,9 @@ export class SFVBrowserController {
       transport: this.transport,
       resolveRequest: r => this.pool.resolve(r),
       now: () => this.time(),
-      maxConcurrentRequests: this.config.scheduling.maxConcurrentRequests ?? Infinity,
+      maxConcurrentRequests: this.config.scheduling.maxConcurrentRequests,
       retry: this.config.requestRetry ?? {},
+      faults: this.config.faults ?? [],
       onEvent: e => this.#observe(e)
     });
     this.abr = new SFVAbrController({
@@ -483,10 +485,13 @@ export class SFVBrowserController {
     // Session time zero is the user's app-open action, not controller construction.
     this.epochStart = this.now();
     this.started = true;
+    const time = this.time();
     this.#observe({
+      time,
       eventType: 'SESSION_STARTED',
       scheduling: structuredClone(this.config.scheduling)
     });
+    this.#videoActivated(this.playback.videoId, time);
     this.#observe({
       eventType: 'PLAY_REQUESTED',
       videoId: this.playback.videoId,
@@ -494,6 +499,13 @@ export class SFVBrowserController {
       triggerDecision: false
     });
     return this;
+  }
+  /**
+   * As in the simulator, a video is activated when the user opens it: at session start or swipe.
+   * PLAYBACK_SLOT_READY marks when the browser can append to it.
+   */
+  #videoActivated(videoId, time) {
+    this.#observe({ time, eventType: 'VIDEO_ACTIVATED', videoId, triggerDecision: false });
   }
   #tryAutomaticPlayback(videoId) {
     if (
@@ -558,7 +570,15 @@ export class SFVBrowserController {
     this.#endStall('swipe');
     this.playbacks[from] = this.playback.snapshot();
     const to = this.playlist[++this.currentVideoIndex].videoId;
-    this.#observe({ eventType: 'SWIPE', fromVideoId: from, toVideoId: to, triggerDecision: true });
+    const time = this.time();
+    this.#observe({
+      time,
+      eventType: 'SWIPE',
+      fromVideoId: from,
+      toVideoId: to,
+      triggerDecision: true
+    });
+    this.#videoActivated(to, time);
     this.#observe({
       eventType: 'PLAY_REQUESTED',
       videoId: to,
@@ -567,6 +587,7 @@ export class SFVBrowserController {
     });
     if (this.config.scheduling.swipeCancellation)
       this.requestManager.cancelPlaybackRequestsForVideo(from);
+    this.requestManager.clearFailureBackoff(to);
     this.pool.reset();
     this.activeSlotPromise = null;
     this.activeSlotVideoId = null;
@@ -613,9 +634,10 @@ export class SFVBrowserController {
       })
     };
   }
-  stopAndDrain({ timeoutMs = 2000 } = {}) {
+  /** `terminationReason` is `session_end`, or `simulation_cutoff` when maxTimeS ends the run. */
+  stopAndDrain({ timeoutMs = 2000, terminationReason = 'session_end' } = {}) {
     if (this.stopPromise) return this.stopPromise;
-    if (this.stopped) return Promise.resolve(this.result('session_end'));
+    if (this.stopped) return Promise.resolve(this.result(this.terminationReason));
     this.stopPromise = (async () => {
       this.ending = true;
       if (this.scheduleTimer !== null) {
@@ -623,18 +645,25 @@ export class SFVBrowserController {
         this.scheduleTimer = null;
         this.scheduled = false;
       }
-      this.requestManager.cancelAll('SESSION_END');
+      this.requestManager.cancelAll(
+        terminationReason === 'session_end' ? 'SESSION_END' : 'SIMULATION_CUTOFF'
+      );
       const settled = await this.requestManager.waitForTerminal({ timeoutMs });
-      const result = this.stop();
+      const result = this.stop({ terminationReason });
       result.requestTerminationSettled = settled;
       return result;
     })();
     return this.stopPromise;
   }
-  stop() {
-    if (this.stopped) return this.result('session_end');
-    if (this.started) this.#observe({ eventType: 'SESSION_ENDED', triggerDecision: false });
-    const result = this.result('session_end');
+  stop({ terminationReason = 'session_end' } = {}) {
+    if (this.stopped) return this.result(this.terminationReason);
+    this.terminationReason = terminationReason;
+    if (this.started)
+      this.#observe({
+        eventType: terminationReason === 'session_end' ? 'SESSION_ENDED' : 'SIMULATION_CUTOFF',
+        triggerDecision: false
+      });
+    const result = this.result(terminationReason);
     this.stopped = true;
     if (this.scheduleTimer !== null) {
       clearTimeout(this.scheduleTimer);

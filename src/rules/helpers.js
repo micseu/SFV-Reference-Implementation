@@ -1,7 +1,18 @@
 import { ACTION } from '../core/constants.js';
+import {
+  assertParameterValue,
+  PARAMETER_DEFAULTS,
+  parameterDefaults
+} from '../core/SFVParameters.js';
 import { DashStyleThroughputEstimator } from './DashStyleThroughputEstimator.js';
 
 export class BaseSFVRule {
+  /**
+   * Parameters that only this rule has, e.g. `{ lookaheadS: { type: 'number', min: 0, default: 4 } }`.
+   * reset() checks them and fills in defaults, so a rule reads `this.config.lookaheadS` directly.
+   */
+  static parameters = {};
+
   constructor(name) {
     this.name = name;
     this.estimator = new DashStyleThroughputEstimator();
@@ -9,7 +20,10 @@ export class BaseSFVRule {
   }
 
   reset(config = {}, seed = 1) {
-    this.config = structuredClone(config);
+    const own = this.constructor.parameters;
+    this.config = structuredClone({ ...parameterDefaults(own), ...config });
+    for (const [name, field] of Object.entries(own))
+      if (this.config[name] !== undefined) assertParameterValue(this.config[name], field, name);
     this.seed = seed;
     this.estimator.reset(config.throughput);
     this.processedTerminalRequests = new Set();
@@ -55,7 +69,7 @@ export class BaseSFVRule {
     }
     const planSafety = Number.isFinite(this.config.planSafetyFactor)
       ? this.config.planSafetyFactor
-      : (this.estimator.config?.safetyFactor ?? 0.9);
+      : (this.estimator.config?.safetyFactor ?? PARAMETER_DEFAULTS.throughput.safetyFactor);
     return planMbps * 1000 * planSafety;
   }
 

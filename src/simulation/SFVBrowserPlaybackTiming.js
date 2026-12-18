@@ -11,28 +11,36 @@ export function extractBrowserPlaybackTiming(browser, playlist) {
   const videos = {};
   const valid = number => typeof number === 'number' && Number.isFinite(number) && number >= 0;
   for (const videoId of playlist) {
-    const activation =
-      events.find(
-        e =>
-          (e.eventType === 'VIDEO_ACTIVATED' || e.eventType === 'SWIPE') &&
-          (e.videoId === videoId || e.toVideoId === videoId)
-      ) ?? (videoId === playlist[0] ? events.find(e => e.eventType === 'SESSION_STARTED') : null);
+    // The user opens the first video by starting the session and every other one by swiping to it.
+    // Not VIDEO_ACTIVATED: earlier browser recordings logged it only once the slot was ready.
+    const opened = events.find(e =>
+      videoId === playlist[0]
+        ? e.eventType === 'SESSION_STARTED'
+        : e.eventType === 'SWIPE' && e.toVideoId === videoId
+    );
     const slot = events.find(e => e.videoId === videoId && e.eventType === 'PLAYBACK_SLOT_READY');
     const append = events.find(
       e => e.videoId === videoId && e.eventType === 'RESOURCE_APPENDED' && e.segmentIndex === 0
     );
     const start = events.find(e => e.videoId === videoId && e.eventType === 'PLAYBACK_STARTED');
-    if (
-      !activation ||
-      !slot ||
-      !append ||
-      !start ||
-      ![activation.time, slot.time, append.time, start.time].every(valid) ||
-      slot.time + 1e-8 < activation.time ||
-      start.time + 1e-8 < append.time
-    ) {
-      throw new TypeError(`Incomplete/noncausal browser playback timing for ${videoId}`);
-    }
+    if (!valid(opened?.time))
+      throw new TypeError(
+        `Incomplete browser playback timing for ${videoId}: the session never reached this video`
+      );
+    const required = {
+      PLAYBACK_SLOT_READY: slot,
+      'RESOURCE_APPENDED for segment 0': append,
+      PLAYBACK_STARTED: start
+    };
+    const missing = Object.keys(required).filter(name => !valid(required[name]?.time));
+    if (missing.length)
+      throw new TypeError(
+        `Incomplete browser playback timing for ${videoId}: no ${missing.join(', ')}`
+      );
+    if (slot.time + 1e-8 < opened.time || start.time + 1e-8 < append.time)
+      throw new TypeError(
+        `Noncausal browser playback timing for ${videoId}: opened ${opened.time} s, slot ready ${slot.time} s, appended ${append.time} s, started ${start.time} s`
+      );
     const samples = events.filter(
       e =>
         e.videoId === videoId &&

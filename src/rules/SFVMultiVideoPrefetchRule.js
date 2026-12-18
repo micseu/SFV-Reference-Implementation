@@ -1,5 +1,8 @@
+import { PARAMETER_DEFAULTS } from '../core/SFVParameters.js';
 import { SFVCurrentVideoRule } from './SFVCurrentVideoRule.js';
 import { cached, catalogVideo, inFlight } from './helpers.js';
+
+const DEFAULTS = PARAMETER_DEFAULTS.abr;
 
 export class SFVMultiVideoPrefetchRule extends SFVCurrentVideoRule {
   constructor() {
@@ -9,8 +12,12 @@ export class SFVMultiVideoPrefetchRule extends SFVCurrentVideoRule {
 
   reset(config = {}, seed = 1) {
     super.reset(config, seed);
-    const mps = config.max_preload_segments ?? config.maxPreloadSegments ?? 6;
-    const pspv = config.preload_segments_per_video ?? config.preloadSegmentsPerVideo ?? 2;
+    const mps =
+      config.max_preload_segments ?? config.maxPreloadSegments ?? DEFAULTS.max_preload_segments;
+    const pspv =
+      config.preload_segments_per_video ??
+      config.preloadSegmentsPerVideo ??
+      DEFAULTS.preload_segments_per_video;
 
     if (!Number.isInteger(mps) || mps < 0) {
       throw new Error('max_preload_segments must be a non-negative integer');
@@ -24,8 +31,14 @@ export class SFVMultiVideoPrefetchRule extends SFVCurrentVideoRule {
     const base = super.getSwitchRequest(context);
     const actions = [...base.actions];
     const playlist = context.getPlaylistState();
-    const mps = this.config.max_preload_segments ?? this.config.maxPreloadSegments ?? 6;
-    const pspv = this.config.preload_segments_per_video ?? this.config.preloadSegmentsPerVideo ?? 2;
+    const mps =
+      this.config.max_preload_segments ??
+      this.config.maxPreloadSegments ??
+      DEFAULTS.max_preload_segments;
+    const pspv =
+      this.config.preload_segments_per_video ??
+      this.config.preloadSegmentsPerVideo ??
+      DEFAULTS.preload_segments_per_video;
 
     if (mps <= 0 || pspv <= 0 || playlist.currentVideoIndex >= playlist.items.length - 1) {
       return { rule: this.name, reason: 'prefetch-disabled-or-end', actions };

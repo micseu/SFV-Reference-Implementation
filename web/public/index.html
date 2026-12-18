@@ -442,15 +442,16 @@
       <section id="json-screen" class="screen setup" aria-labelledby="json-config-title" hidden>
         <h2 id="json-config-title">Experiment Configuration (JSON)</h2>
         <p class="muted">
-          Paste a complete, versioned single-UE browser experiment. The configuration is validated
-          before the session starts; manual settings are never silently mixed in.
+          Paste an experiment file as the simulator reads it, with exactly one session. The
+          configuration is validated before the session starts; manual settings are never silently
+          mixed in.
         </p>
         <label for="experimentconfig">Experiment JSON</label
         ><textarea
           id="experimentconfig"
           spellcheck="false"
           rows="18"
-          placeholder='{"schemaVersion":1,"experimentId":"my-browser-run","abr":{"name":"prefetch"},"playlist":["v1","v2","v3"]}'
+          placeholder='{"schemaVersion":1,"experimentId":"my-run","content":{"playlist":["v1","v2","v3"]},"sessions":[{"abr":{"name":"prefetch"}}]}'
         ></textarea>
         <div class="setup-actions">
           <button id="example-config" type="button">Load Example JSON</button
@@ -459,7 +460,10 @@
           ><button id="config-back" type="button">Back</button>
         </div>
         <p id="setup-message" class="message" role="status">
-          Use null for an unlimited cache and 0 for unlimited active requests.
+          Parameters and defaults are the simulator's. Without <code>network</code>, 8 Mbit/s and 50
+          ms are emulated; null turns emulation off. Without <code>maxTimeS</code>, the session ends
+          after 30 s; null removes the limit. null also means an unlimited cache or number of
+          requests.
         </p>
       </section>
       <section id="workspace-screen" class="screen" hidden>
@@ -527,15 +531,15 @@ No events yet.</pre>
                   <option value="b1">B1 · Current video only</option>
                   <option value="b2">B2 · Multi-video prefetch</option>
                 </select></label
-              ><label>MPS<input id="mps" type="number" min="0" value="4" max="30" /></label
+              ><label>MPS<input id="mps" type="number" min="0" value="6" max="30" /></label
               ><label>PSPV<input id="pspv" type="number" min="0" value="2" max="30" /></label
               ><label
-                >Max active requests (0 = unlimited)<input
+                >Max active requests (blank = unlimited)<input
                   id="maxrequests"
                   type="number"
-                  min="0"
-                  value="4"
-                  max="64" /></label
+                  min="1"
+                  max="64"
+                  placeholder="unlimited" /></label
               ><label
                 >Cache capacity (bytes; blank = unlimited)<input
                   id="cachebytes"
@@ -553,11 +557,11 @@ No events yet.</pre>
             ><textarea
               id="userprofile"
               spellcheck="false"
-              placeholder='{"type":"sequence","swipeTimesS":[3,6],"sessionDurationS":10}'
+              placeholder='{"userModel":{"type":"sequence","swipeTimesS":[3,6]},"sessionDurationS":10}'
             ></textarea
             ><small
               >Seeded example:
-              {"type":"seeded","seed":42,"sessionStartWindowS":[0,2],"watchDurationRangeS":[2,5],"sessionDurationS":12}.</small
+              {"userModel":{"type":"seeded","seed":42,"watchDurationRangeS":[2,5]},"sessionStartWindowS":[0,2],"sessionDurationS":12}.</small
             >
             <label for="networkprofile"
               >Local HTTP network emulation JSON (blank = unrestricted)</label

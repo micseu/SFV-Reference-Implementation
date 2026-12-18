@@ -1,3 +1,5 @@
+import { PARAMETER_DEFAULTS } from '../core/SFVParameters.js';
+
 /**
  * Deterministic EWMA estimator aligned with dash.js 5.2.x defaults:
  * fast/slow half-lives 3s/8s, weight=0.0015*downloadTimeMs, safety factor 0.9.
@@ -8,13 +10,7 @@ export class DashStyleThroughputEstimator {
     this.reset(config);
   }
   reset(config = {}) {
-    this.config = {
-      fastHalfLifeS: 3,
-      slowHalfLifeS: 8,
-      weightFactor: 0.0015,
-      safetyFactor: 0.9,
-      ...config
-    };
+    this.config = { ...PARAMETER_DEFAULTS.throughput, ...config };
     this.state = { fastEstimate: 0, slowEstimate: 0, totalWeight: 0, samples: [] };
   }
   addCompletedRequest(req) {

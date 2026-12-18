@@ -1,10 +1,15 @@
 import { REQUEST_STATE } from '../core/constants.js';
+import { PARAMETER_DEFAULTS } from '../core/SFVParameters.js';
+import { injectedFailure } from '../request/SFVFaults.js';
+
+const DEFAULTS = PARAMETER_DEFAULTS.network;
+
 export class SFVConstantRateTransport {
   constructor({
-    capacityMbps = 8,
-    latencyMs = 50,
-    cancelTailBytes = 0,
-    cancelTailMs = 0,
+    capacityMbps = DEFAULTS.capacityMbps,
+    latencyMs = DEFAULTS.latencyMs,
+    cancelTailBytes = DEFAULTS.cancelTailBytes,
+    cancelTailMs = DEFAULTS.cancelTailMs,
     faults = []
   } = {}) {
     this.capacityBytesPerS = (capacityMbps * 1e6) / 8;
@@ -16,16 +21,9 @@ export class SFVConstantRateTransport {
     this.faults = structuredClone(faults);
   }
   start(request, now) {
-    const fault = this.faults.find(f =>
-      ['videoId', 'resourceType', 'segmentIndex', 'attempt'].every(
-        k =>
-          f[k] === undefined ||
-          (k === 'attempt' ? f[k] === (request.retryAttempt ?? 0) : f[k] === request.resource?.[k])
-      )
-    );
     const r = {
       ...request,
-      failure: fault?.reason ?? (fault ? 'INJECTED_FAILURE' : null),
+      failure: injectedFailure(this.faults, request),
       state: REQUEST_STATE.ACTIVE,
       startTime: now,
       readyAt: now + this.latencyS,
