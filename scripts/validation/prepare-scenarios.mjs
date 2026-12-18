@@ -128,21 +128,6 @@ export function fixtureAlignedDataset(
 export function prepareScenarios(raw) {
   const s = validateScenario(raw),
     dataset = fixtureAlignedDataset();
-  const browser = validateBrowserExperimentConfig({
-    schemaVersion: 1,
-    experimentId: `${s.scenarioId}-browser`,
-    seed: s.seed,
-    abr: clone(s.abr),
-    playlist: clone(s.playlist),
-    maxTimeS: s.sessionDurationS + 1,
-    sessionDurationS: s.sessionDurationS,
-    userModel: { type: 'sequence', swipeTimesS: clone(s.swipeTimesS) },
-    network: { capacityTrace: clone(s.capacityTrace), latencyMs: s.latencyMs },
-    cache: { maxBytes: s.cacheMaxBytes },
-    scheduling: { maxConcurrentRequests: s.maxConcurrentRequests, swipeCancellation: true },
-    requestRetry: { maxRetries: 0, delayS: 0.25 },
-    diagnostics: { abrDecisions: s.diagnostics?.abrDecisions ?? false }
-  });
   const session = index => ({
     abr: clone(s.abr),
     config: {
@@ -166,6 +151,13 @@ export function prepareScenarios(raw) {
     network: { capacityTrace: clone(s.capacityTrace), latencyMs: s.latencyMs },
     sessions: [session(0)]
   };
+  // The same experiment as `one`, but with the browser's own media instead of the dataset.
+  const browser = validateExperimentSpec({
+    ...base,
+    experimentId: `${s.scenarioId}-browser`,
+    content: { playlist: clone(s.playlist) }
+  });
+  validateBrowserExperimentConfig(browser);
   const one = validateExperimentSpec({ ...base, experimentId: `${s.scenarioId}-one` });
   const two = validateExperimentSpec({
     ...base,

@@ -30,6 +30,9 @@
         "$ref": "#/$defs/sessionEntry"
       },
       "minItems": 1
+    },
+    "browser": {
+      "$ref": "#/$defs/browser"
     }
   },
   "additionalProperties": false,
@@ -235,6 +238,58 @@
           }
         }
       }
+    },
+    "browser": {
+      "type": "object",
+      "properties": {
+        "networkEmulation": {
+          "type": "boolean",
+          "default": true
+        },
+        "timeLimit": {
+          "type": "boolean",
+          "default": true
+        },
+        "httpFaults": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/httpFault"
+          }
+        },
+        "manifestUrls": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      },
+      "additionalProperties": false,
+      "description": "Settings of the browser player. The simulator checks them, but does not use them."
+    },
+    "httpFault": {
+      "type": "object",
+      "required": ["pathIncludes"],
+      "properties": {
+        "pathIncludes": {
+          "type": "string"
+        },
+        "status": {
+          "type": "integer",
+          "minimum": 400,
+          "maximum": 599
+        },
+        "truncateAfterBytes": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Unit: bytes."
+        },
+        "occurrence": {
+          "type": "integer",
+          "minimum": 1
+        }
+      },
+      "additionalProperties": false
     },
     "abr": {
       "type": "object",

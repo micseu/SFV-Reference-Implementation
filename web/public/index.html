@@ -442,15 +442,16 @@
       <section id="json-screen" class="screen setup" aria-labelledby="json-config-title" hidden>
         <h2 id="json-config-title">Experiment Configuration (JSON)</h2>
         <p class="muted">
-          Paste a complete, versioned single-UE browser experiment. The configuration is validated
-          before the session starts; manual settings are never silently mixed in.
+          Paste an experiment file as the simulator reads it, with exactly one session. The
+          configuration is validated before the session starts; manual settings are never silently
+          mixed in.
         </p>
         <label for="experimentconfig">Experiment JSON</label
         ><textarea
           id="experimentconfig"
           spellcheck="false"
           rows="18"
-          placeholder='{"schemaVersion":1,"experimentId":"my-browser-run","abr":{"name":"prefetch"},"playlist":["v1","v2","v3"]}'
+          placeholder='{"schemaVersion":1,"experimentId":"my-run","content":{"playlist":["v1","v2","v3"]},"sessions":[{"abr":{"name":"prefetch"}}]}'
         ></textarea>
         <div class="setup-actions">
           <button id="example-config" type="button">Load Example JSON</button

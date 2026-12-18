@@ -31,7 +31,8 @@ export const PARAMETERS = deepFreeze({
     content: { type: 'object', section: 'content' },
     network: { type: 'object', section: 'network' },
     timingDefaults: { type: 'object', section: 'session' },
-    sessions: { type: 'array', items: 'sessionEntry' }
+    sessions: { type: 'array', items: 'sessionEntry' },
+    browser: { type: 'object', section: 'browser' }
   },
   content: {
     datasetPath: { type: 'string' },
@@ -71,6 +72,23 @@ export const PARAMETERS = deepFreeze({
   abrEntry: {
     name: { type: 'string' },
     config: { type: 'object', ruleConfig: true }
+  },
+  // Settings of the browser player that the simulator has no counterpart for. It checks them, but
+  // does not use them.
+  browser: {
+    // false: no emulation, the browser uses the connection as it is.
+    networkEmulation: { type: 'boolean', default: true },
+    // false: no maxTimeS, for sessions that a person ends.
+    timeLimit: { type: 'boolean', default: true },
+    httpFaults: { type: 'array', items: 'httpFault' },
+    // Manifest URL by videoId, for media other than the packaged fixtures.
+    manifestUrls: { type: 'object' }
+  },
+  httpFault: {
+    pathIncludes: { type: 'string' },
+    status: { type: 'integer', min: 400, max: 599 },
+    truncateAfterBytes: { type: 'integer', min: 0, unit: 'bytes' },
+    occurrence: { type: 'integer', min: 1 }
   },
   // Common to all rules. A rule declares further parameters in its own `static parameters`.
   abr: {
@@ -192,7 +210,10 @@ const HINTS = {
   'userModel.sessionDurationS': 'set sessionDurationS in the session config',
   'userModel.sessionStartDelayS': 'set sessionStartTimeS in the session config',
   'userModel.sessionStartWindowS': 'set sessionStartWindowS in the session config',
-  'fault.pathIncludes': 'select faults by videoId, resourceType, representationId or segmentIndex'
+  'fault.pathIncludes':
+    'select faults by videoId, resourceType, representationId or segmentIndex, or use browser.httpFaults',
+  'network.httpFaults': 'use browser.httpFaults',
+  'network.enabled': 'use browser.networkEmulation'
 };
 
 function isObject(value) {

@@ -15,6 +15,9 @@ const example = JSON.parse(
   )
 );
 
+// Flat configurations, the earlier browser format, are still accepted.
+const flat = validateBrowserExperimentConfig(example);
+
 test('versioned browser JSON example resolves to a single-UE browser run', () => {
   const run = parseBrowserExperimentConfig(JSON.stringify(example));
   assert.equal(run.schemaVersion, 1);
@@ -60,35 +63,34 @@ test('JSON configurations default independently of form values and translate a z
 test('rejects malformed and non-browser experiment specs instead of silently ignoring unsupported parameters', () => {
   assert.throws(() => parseBrowserExperimentConfig('{bad'), /Invalid experiment JSON/);
   assert.throws(
-    () => validateBrowserExperimentConfig({ ...example, schemaVersion: 2 }),
+    () => validateBrowserExperimentConfig({ ...flat, schemaVersion: 2 }),
     /schemaVersion/
   );
   assert.throws(
-    () => validateBrowserExperimentConfig({ ...example, sessions: [] }),
-    /sessions is not supported/
+    () => validateBrowserExperimentConfig({ ...flat, sessions: [] }),
+    /cannot be combined with sessions/
   );
   assert.throws(
-    () => validateBrowserExperimentConfig({ ...example, abr: { name: 'other' } }),
+    () => validateBrowserExperimentConfig({ ...flat, abr: { name: 'other' } }),
     /abr.name/
   );
-  assert.throws(() => validateBrowserExperimentConfig({ ...example, playlist: [] }), /playlist/);
+  assert.throws(() => validateBrowserExperimentConfig({ ...flat, playlist: [] }), /playlist/);
   assert.throws(
-    () => validateBrowserExperimentConfig({ ...example, playlist: ['v1', 'v1'] }),
+    () => validateBrowserExperimentConfig({ ...flat, playlist: ['v1', 'v1'] }),
     /Duplicate videoId/
   );
   assert.throws(
-    () => validateBrowserExperimentConfig({ ...example, cache: { maxBytes: -1 } }),
+    () => validateBrowserExperimentConfig({ ...flat, cache: { maxBytes: -1 } }),
     /cache.maxBytes/
   );
   assert.throws(
-    () =>
-      validateBrowserExperimentConfig({ ...example, scheduling: { maxConcurrentRequests: 1.1 } }),
+    () => validateBrowserExperimentConfig({ ...flat, scheduling: { maxConcurrentRequests: 1.1 } }),
     /maxConcurrentRequests/
   );
   assert.throws(
     () =>
       validateBrowserExperimentConfig({
-        ...example,
+        ...flat,
         network: {
           capacityTrace: [
             [0, 8],
@@ -101,7 +103,7 @@ test('rejects malformed and non-browser experiment specs instead of silently ign
   assert.throws(
     () =>
       validateBrowserExperimentConfig({
-        ...example,
+        ...flat,
         network: { capacityMbps: 8, capacityTrace: [[0, 8]] }
       }),
     /OR/
@@ -109,7 +111,7 @@ test('rejects malformed and non-browser experiment specs instead of silently ign
   assert.throws(
     () =>
       validateBrowserExperimentConfig({
-        ...example,
+        ...flat,
         network: { capacityGenerator: { type: 'seeded', seed: 2 }, capacityMbps: 4 }
       }),
     /OR/
@@ -117,19 +119,19 @@ test('rejects malformed and non-browser experiment specs instead of silently ign
   assert.throws(
     () =>
       validateBrowserExperimentConfig({
-        ...example,
+        ...flat,
         userModel: { type: 'sequence', swipeTimesS: [4, 3] }
       }),
     /swipe times/i
   );
   assert.throws(
-    () => validateBrowserExperimentConfig({ ...example, userModel: { type: 'invalid' } }),
+    () => validateBrowserExperimentConfig({ ...flat, userModel: { type: 'invalid' } }),
     /userModel.type/
   );
   assert.throws(
     () =>
       validateBrowserExperimentConfig({
-        ...example,
+        ...flat,
         playlist: [{ videoId: 'a', manifestUrl: 'javascript:alert(1)' }]
       }),
     /HTTP\(S\)/
@@ -138,7 +140,7 @@ test('rejects malformed and non-browser experiment specs instead of silently ign
 
 test('resolves seeded capacity reproducibly but retains original seed in exported config', () => {
   const config = validateBrowserExperimentConfig({
-    ...example,
+    ...flat,
     network: {
       capacityGenerator: {
         type: 'seeded',

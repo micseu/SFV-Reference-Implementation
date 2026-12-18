@@ -1,5 +1,3 @@
-import fs from 'node:fs';
-import path from 'node:path';
 import {
   assertKnownParameters,
   assertParameter,
@@ -22,6 +20,78 @@ function assertStringArray(value, name) {
     throw new TypeError(`${name} must be an array of non-empty strings`);
 }
 
+/** Check `browser.httpFaults`, which change HTTP responses of the browser player's media server. */
+export function assertHttpFaults(faults, path) {
+  if (!Array.isArray(faults)) throw new TypeError(`${path} must be an array`);
+  for (const [i, fault] of faults.entries()) {
+    assertObject(fault, `${path}[${i}]`);
+    assertKnownParameters(fault, 'httpFault', `${path}[${i}]`);
+    if (fault.pathIncludes === undefined)
+      throw new TypeError(`${path}[${i}].pathIncludes is required`);
+    for (const [name, value] of Object.entries(fault))
+      if (value !== undefined) assertParameter(value, 'httpFault', name, `${path}[${i}].${name}`);
+  }
+}
+
+export function assertManifestUrl(value, path) {
+  if (typeof value !== 'string' || !value.trim())
+    throw new TypeError(`${path} must be a nonempty URL`);
+  let url;
+  try {
+    url = new URL(value, 'http://localhost/');
+  } catch {
+    throw new TypeError(`${path} is not a valid URL`);
+  }
+  if (!['http:', 'https:'].includes(url.protocol)) throw new TypeError(`${path} must use HTTP(S)`);
+}
+
+function validateBrowserSettings({ browser, content, timingDefaults, sessions }) {
+  if (browser === undefined) return;
+  assertObject(browser, 'browser');
+  for (const name of ['networkEmulation', 'timeLimit'])
+    if (browser[name] !== undefined)
+      assertParameter(browser[name], 'browser', name, `browser.${name}`);
+  if (browser.httpFaults !== undefined) {
+    assertHttpFaults(browser.httpFaults, 'browser.httpFaults');
+    if (browser.networkEmulation === false && browser.httpFaults.length)
+      throw new TypeError('browser.httpFaults need browser.networkEmulation');
+  }
+  if (
+    browser.timeLimit === false &&
+    [timingDefaults, ...sessions.map(session => session.config)].some(
+      config => config?.maxTimeS !== undefined
+    )
+  )
+    throw new TypeError('Use maxTimeS OR browser.timeLimit: false');
+  if (browser.manifestUrls !== undefined) {
+    assertObject(browser.manifestUrls, 'browser.manifestUrls');
+    const playlist = content?.playlist ?? content?.videos;
+    for (const [videoId, url] of Object.entries(browser.manifestUrls)) {
+      if (playlist && !playlist.includes(videoId))
+        throw new TypeError(`browser.manifestUrls.${videoId} is not in the playlist`);
+      assertManifestUrl(url, `browser.manifestUrls.${videoId}`);
+    }
+  }
+}
+
+/** One message for each `browser` setting that makes a browser run differ from a simulation. */
+export function browserOnlySettings({ browser = {} }) {
+  return [
+    browser.networkEmulation === false &&
+      'browser.networkEmulation: false is not simulated; `network` or its defaults apply',
+    browser.timeLimit === false &&
+      `browser.timeLimit: false is not simulated; the run ends after ${PARAMETERS.session.maxTimeS.default} s at the latest`,
+    browser.httpFaults?.length &&
+      'browser.httpFaults are not simulated; network.faults work in both players',
+    Object.keys(browser.manifestUrls ?? {}).length &&
+      'browser.manifestUrls are not simulated; the media come from the dataset'
+  ].filter(Boolean);
+}
+
+/**
+ * Validate an experiment file. The simulator and the browser player both use this function, so it
+ * must not need Node.js.
+ */
 export function validateExperimentSpec(spec) {
   assertObject(spec, 'experiment');
   if (spec.schemaVersion !== SFV_EXPERIMENT_SCHEMA_VERSION)
@@ -35,6 +105,10 @@ export function validateExperimentSpec(spec) {
   assertStringArray(spec.content?.playlist, 'content.playlist');
   if (spec.content?.dataset !== undefined && spec.content?.datasetPath !== undefined)
     throw new TypeError('Specify content.dataset or content.datasetPath, not both');
+  if (spec.sessions === undefined && spec.abr !== undefined)
+    throw new TypeError(
+      'This is an earlier browser configuration; see "Earlier format" in docs/BROWSER_EXPERIMENTS.md'
+    );
   if (!Array.isArray(spec.sessions) || !spec.sessions.length)
     throw new TypeError('sessions must be a non-empty array');
   for (const [index, session] of spec.sessions.entries()) {
@@ -122,6 +196,7 @@ export function validateExperimentSpec(spec) {
         'Request concurrency is a per-UE scheduling setting, not a network setting'
       );
   }
+  validateBrowserSettings(spec);
   // Last, so that the more specific messages above take precedence.
   assertKnownParameters(spec, 'experiment', 'experiment');
   assertKnownParameters(spec.timingDefaults?.rule, 'abr', 'timingDefaults.rule');
@@ -130,42 +205,4 @@ export function validateExperimentSpec(spec) {
     assertRuleConfig(abr.name, config?.rule ?? {}, `sessions[${index}].config.rule`);
   }
   return structuredClone(spec);
-}
-
-export function loadAndResolveDataset(
-  spec,
-  { defaultDatasetPath, baseDirectory = process.cwd() } = {}
-) {
-  const content = spec.content ?? {};
-  let dataset;
-  let datasetPath = null;
-  if (content.dataset !== undefined) {
-    dataset = structuredClone(content.dataset);
-  } else {
-    const selected = content.datasetPath ?? defaultDatasetPath;
-    if (!selected) throw new TypeError('No datasetPath or inline dataset provided');
-    datasetPath =
-      selected instanceof URL ? selected.pathname : path.resolve(baseDirectory, selected);
-    dataset = JSON.parse(fs.readFileSync(datasetPath, 'utf8'));
-  }
-  if (!dataset || !Array.isArray(dataset.videos) || !dataset.videos.length)
-    throw new TypeError('Dataset must contain videos[]');
-  const all = new Map(dataset.videos.map(v => [v.videoId, v]));
-  const allowed = content.videos ?? [...all.keys()];
-  for (const id of allowed) if (!all.has(id)) throw new Error(`Unknown content.videos entry ${id}`);
-  const playlist = content.playlist ?? allowed;
-  if (!playlist.length) throw new TypeError('Resolved playlist must not be empty');
-  for (const id of playlist)
-    if (!allowed.includes(id) || !all.has(id))
-      throw new Error(`Playlist entry ${id} is not in the selected video set`);
-  const resolved = {
-    ...structuredClone(dataset),
-    videos: playlist.map(id => structuredClone(all.get(id)))
-  };
-  return {
-    dataset: resolved,
-    datasetPath,
-    selectedVideos: structuredClone(allowed),
-    playlist: structuredClone(playlist)
-  };
 }

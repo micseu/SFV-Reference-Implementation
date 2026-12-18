@@ -5,7 +5,8 @@ import {
   validateBrowserExperimentConfig,
   parseBrowserExperimentConfig,
   resolveBrowserNetworkProfile,
-  resolveBrowserSession
+  resolveBrowserSession,
+  toExperimentSpec
 } from './src/browser/SFVBrowserExperimentConfig.js';
 import {
   buildCompactEventLog,
@@ -284,6 +285,8 @@ async function startExperiment(config, source, warnings = []) {
     const resolvedNetwork = resolveBrowserNetworkProfile(config);
     experimentProfile = {
       source,
+      // The experiment file of this run, for the simulator or another browser run.
+      experiment: toExperimentSpec(config),
       configuration: structuredClone(config),
       userModel: config.userModel,
       network: config.network,
@@ -468,7 +471,11 @@ $('example-config').onclick = async () => {
 };
 $('fields-to-json').onclick = () => {
   try {
-    $('experimentconfig').value = JSON.stringify(readManualConfiguration(), null, 2);
+    $('experimentconfig').value = JSON.stringify(
+      toExperimentSpec(readManualConfiguration()),
+      null,
+      2
+    );
     report('Manual fields copied to the JSON editor. Click Start Experiment to run them.');
   } catch (error) {
     report(`Invalid manual configuration: ${error.message}`);

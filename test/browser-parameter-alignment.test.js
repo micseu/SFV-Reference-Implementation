@@ -201,7 +201,7 @@ test('replay of a delayed browser session uses the trace from the session start 
   const scenario = JSON.parse(
     fs.readFileSync(new URL('../scenarios/validation/scenario-b1-v1.json', import.meta.url))
   );
-  const { browser } = prepareScenarios(scenario);
+  const browser = validateBrowserExperimentConfig(prepareScenarios(scenario).browser);
   browser.network.capacityTrace = [
     [0, 8],
     [2, 4],

@@ -58,7 +58,39 @@ test('browser playback timing extracts only platform-event offsets, not observed
   assert.equal(JSON.stringify(timing).includes('representationId'), false);
   const bad = structuredClone(browser);
   bad.events.splice(2, 1);
-  assert.throws(() => extractBrowserPlaybackTiming(bad, ['v1']), /Incomplete\/noncausal/);
+  assert.throws(
+    () => extractBrowserPlaybackTiming(bad, ['v1']),
+    /v1: no RESOURCE_APPENDED for segment 0$/
+  );
+});
+
+test('browser playback timing counts from the user action, not from VIDEO_ACTIVATED', () => {
+  const played = (videoId, openedS) => [
+    { eventType: 'PLAYBACK_SLOT_READY', time: openedS + 0.0871, videoId },
+    // Logged after the slot event, in the next 0.1 ms step of the browser clock.
+    { eventType: 'VIDEO_ACTIVATED', time: openedS + 0.0872, videoId },
+    { eventType: 'RESOURCE_APPENDED', time: openedS + 0.25, videoId, segmentIndex: 0 },
+    { eventType: 'PLAYBACK_STARTED', time: openedS + 0.253, videoId },
+    { eventType: 'PLAYBACK_POSITION_SAMPLE', time: openedS + 0.5, videoId }
+  ];
+  const events = [
+    { eventType: 'SESSION_STARTED', time: 0 },
+    ...played('v1', 0),
+    { eventType: 'SWIPE', time: 3, fromVideoId: 'v1', toVideoId: 'v2' },
+    ...played('v2', 3)
+  ];
+  const { videos } = extractBrowserPlaybackTiming({ events }, ['v1', 'v2']);
+  assert.equal(videos.v1.slotReadyAtS, 0.0871);
+  assert.equal(videos.v2.slotReadyAtS, 3.0871);
+
+  const changed = (videoId, eventType, time) =>
+    events.map(e => (e.videoId === videoId && e.eventType === eventType ? { ...e, time } : e));
+  for (const [bad, message] of [
+    [changed('v2', 'PLAYBACK_SLOT_READY', 2.9), /^TypeError: Noncausal .* v2: opened 3 s/],
+    [changed('v1', 'PLAYBACK_STARTED', 0.2), /^TypeError: Noncausal .* v1/],
+    [events.slice(0, 6), /v2: the session never reached this video$/]
+  ])
+    assert.throws(() => extractBrowserPlaybackTiming({ events: bad }, ['v1', 'v2']), message);
 });
 
 test('experiment rejects nonmonotonic/malformed externally provided browser timing', () => {

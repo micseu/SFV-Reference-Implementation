@@ -1,21 +1,9 @@
 {
   "schemaVersion": 1,
   "experimentId": "browser-b2-example",
-  "seed": 42,
-  "abr": {
-    "name": "prefetch",
-    "config": {
-      "max_preload_segments": 4,
-      "preload_segments_per_video": 2,
-      "activeBufferTargetSegments": 2
-    }
+  "content": {
+    "playlist": ["v1", "v2", "v3"]
   },
-  "playlist": ["v1", "v2", "v3"],
-  "userModel": {
-    "type": "sequence",
-    "swipeTimesS": [3, 6]
-  },
-  "sessionDurationS": 10,
   "network": {
     "capacityTrace": [
       [0, 8],
@@ -24,7 +12,35 @@
     ],
     "latencyMs": 40
   },
-  "cache": { "maxBytes": null },
-  "scheduling": { "maxConcurrentRequests": 4, "swipeCancellation": true },
-  "requestRetry": { "maxRetries": 0, "delayS": 0.25 }
+  "sessions": [
+    {
+      "abr": {
+        "name": "prefetch",
+        "config": {
+          "max_preload_segments": 4,
+          "preload_segments_per_video": 2,
+          "activeBufferTargetSegments": 2
+        }
+      },
+      "config": {
+        "seed": 42,
+        "sessionDurationS": 10,
+        "userModel": {
+          "type": "sequence",
+          "swipeTimesS": [3, 6]
+        },
+        "cache": {
+          "maxBytes": null
+        },
+        "scheduling": {
+          "maxConcurrentRequests": 4,
+          "swipeCancellation": true
+        },
+        "requestRetry": {
+          "maxRetries": 0,
+          "delayS": 0.25
+        }
+      }
+    }
+  ]
 }

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { validateBrowserExperimentConfig } from '../src/browser/SFVBrowserExperimentConfig.js';
 import { prepareScenarios } from '../scripts/validation/prepare-scenarios.mjs';
 import {
   buildBrowserReplayInput,
@@ -16,7 +17,11 @@ const scenario = JSON.parse(
   fs.readFileSync(new URL('../scenarios/validation/scenario-b1-v1.json', import.meta.url))
 );
 function browserFixture() {
-  const { browser, one } = prepareScenarios({ ...scenario, diagnostics: { abrDecisions: true } });
+  const { browser: file, one } = prepareScenarios({
+    ...scenario,
+    diagnostics: { abrDecisions: true }
+  });
+  const browser = validateBrowserExperimentConfig(file);
   const runner = new SFVSimulationRunner({
     dataset: one.content.dataset,
     network: one.network,

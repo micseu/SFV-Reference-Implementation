@@ -195,7 +195,7 @@ test('scenario generator preserves original B1 and B2 baseline files and enables
     );
     assert.notDeepEqual(baseline.capacityTrace, stalling.capacityTrace);
     const { browser, one } = prepareScenarios({ ...baseline, diagnostics: { abrDecisions: true } });
-    assert.equal(browser.diagnostics.abrDecisions, true);
+    assert.equal(browser.sessions[0].config.diagnostics.abrDecisions, true);
     assert.equal(one.sessions[0].config.diagnostics.abrDecisions, true);
   }
 });
@@ -204,7 +204,7 @@ test('browser JSON diagnostic config validation is strict and defaults to off', 
   const baseline = JSON.parse(
     fs.readFileSync(new URL('../scenarios/validation/scenario-b1-v1.json', import.meta.url))
   );
-  const browser = prepareScenarios(baseline).browser;
+  const browser = validateBrowserExperimentConfig(prepareScenarios(baseline).browser);
   assert.equal(browser.diagnostics.abrDecisions, false);
   assert.throws(
     () => validateBrowserExperimentConfig({ ...browser, diagnostics: { abrDecisions: 'yes' } }),

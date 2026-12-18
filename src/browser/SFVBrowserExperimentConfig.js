@@ -5,6 +5,11 @@ import {
   parameterDefaults,
   PARAMETERS
 } from '../core/SFVParameters.js';
+import {
+  assertHttpFaults,
+  assertManifestUrl,
+  validateExperimentSpec
+} from '../experiment/SFVExperimentSpec.js';
 import { assertRuleConfig, ruleNames, ruleParameters } from '../rules/registry.js';
 import {
   resolveCapacityGenerator,
@@ -14,7 +19,8 @@ import { resolveSessionTiming } from '../simulation/SFVSessionTiming.js';
 
 export const BROWSER_EXPERIMENT_SCHEMA_VERSION = 1;
 
-// Simulator session parameters that the browser format takes at the top level.
+// The player works with a flat configuration: the parameters of the only session stand at the top
+// level. Files in this form, the earlier browser format, are still accepted.
 const SESSION_LABELS = ['runId', 'playerBehavior', 'condition', 'signalingLevel', 'swipeProfile'];
 const SESSION_TIMING = [
   'sessionStartTimeS',
@@ -47,6 +53,7 @@ const NETWORK = ['capacityMbps', 'capacityTrace', 'capacityGenerator', 'latencyM
 const DEFAULT_NETWORK = PARAMETER_DEFAULTS.network;
 const USER_MODEL = ['type', 'seed', 'swipeTimesS', 'watchDurationRangeS'];
 
+const RUN_HINT = ' (experiment-config.input.json of a simulator run contains the trace)';
 // Simulator parameters without a browser equivalent.
 const SIMULATOR_ONLY = {
   'experiment.playbackTiming': 'the browser measures playback timing itself',
@@ -55,8 +62,8 @@ const SIMULATOR_ONLY = {
   'experiment.rule': 'use abr.config',
   'network.cancelTailBytes': 'cancelled requests use real HTTP',
   'network.cancelTailMs': 'cancelled requests use real HTTP',
-  'network.capacityTracePath': 'the browser cannot read files; use capacityTrace',
-  'userModel.tracePath': 'the browser cannot read files; use swipeTimesS'
+  'network.capacityTracePath': `the browser cannot read files; use capacityTrace${RUN_HINT}`,
+  'userModel.tracePath': `the browser cannot read files; use swipeTimesS${RUN_HINT}`
 };
 
 const isObject = value => value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -163,6 +170,113 @@ function translateDeprecated(value, warn) {
   return input;
 }
 
+const EXPERIMENT_KEYS = ['sessions', 'content', 'timingDefaults', 'browser'];
+const FLAT_KEYS = ['abr', 'playlist'];
+/** Whether a configuration has the earlier, flat browser format. */
+function isFlat(input) {
+  const used = keys => keys.filter(key => input[key] !== undefined);
+  const flat = used(FLAT_KEYS);
+  const current = used(EXPERIMENT_KEYS);
+  if (flat.length && current.length)
+    throw new TypeError(
+      `${flat.join(', ')} (earlier browser format) cannot be combined with ${current.join(', ')}`
+    );
+  return flat.length > 0;
+}
+
+/** Flat configuration of an experiment file, which must describe exactly one session. */
+function flattenExperiment(value) {
+  const spec = validateExperimentSpec(value);
+  if (spec.sessions.length !== 1)
+    throw new TypeError(
+      `The browser player runs one session, but sessions has ${spec.sessions.length} entries; keep the one to play`
+    );
+  const reject = (key, hint) => {
+    throw new TypeError(`${key} is not supported by the browser player; ${hint}`);
+  };
+  const { content = {}, network, timingDefaults, browser = {} } = spec;
+  const [{ abr, config }] = spec.sessions;
+  for (const key of ['dataset', 'datasetPath'])
+    if (content[key] !== undefined)
+      reject(
+        `content.${key}`,
+        'it plays the media files; leave it out or set browser.manifestUrls'
+      );
+  for (const [path, parameters] of [
+    ['timingDefaults', timingDefaults],
+    ['sessions[0].config', config]
+  ])
+    for (const key of Object.keys(parameters ?? {})) {
+      const hint = SIMULATOR_ONLY[`experiment.${key}`];
+      if (hint) reject(`${path}.${key}`, hint);
+    }
+  const playlist = content.playlist ?? content.videos;
+  if (!playlist)
+    throw new TypeError('content.playlist is required by the browser player, which has no dataset');
+  for (const videoId of playlist)
+    if (content.videos && !content.videos.includes(videoId))
+      throw new TypeError(`Playlist entry ${videoId} is not in content.videos`);
+
+  const flat = {
+    schemaVersion: spec.schemaVersion,
+    experimentId: spec.experimentId,
+    ...timingDefaults,
+    ...config,
+    abr,
+    playlist: playlist.map(videoId => {
+      const manifestUrl = browser.manifestUrls?.[videoId];
+      return manifestUrl === undefined ? { videoId } : { videoId, manifestUrl };
+    })
+  };
+  if (browser.timeLimit === false) flat.maxTimeS = null;
+  if (browser.networkEmulation === false)
+    flat.network = network ? { ...network, enabled: false } : null;
+  else if (network || browser.httpFaults) flat.network = { ...network };
+  if (browser.httpFaults) flat.network = { ...flat.network, httpFaults: browser.httpFaults };
+  // Added by run-experiment as information; the traces themselves are in the file.
+  if (flat.network) delete flat.network.resolvedCapacityTracePath;
+  if (flat.userModel) delete flat.userModel.resolvedTracePath;
+  return flat;
+}
+
+/**
+ * Experiment file of a validated flat configuration. It runs in the simulator and, with the same
+ * settings, in the browser player.
+ */
+export function toExperimentSpec(config) {
+  const { schemaVersion, experimentId, abr, playlist, network, maxTimeS, userModel, ...session } =
+    structuredClone(config);
+  const { enabled = true, httpFaults, ...sharedNetwork } = network ?? { enabled: false };
+  const manifestUrls = Object.fromEntries(
+    playlist
+      .filter(item => item.manifestUrl !== undefined)
+      .map(item => [item.videoId, item.manifestUrl])
+  );
+  const browser = {
+    ...(enabled ? {} : { networkEmulation: false }),
+    ...(maxTimeS === null ? { timeLimit: false } : {}),
+    ...(httpFaults?.length ? { httpFaults } : {}),
+    ...(Object.keys(manifestUrls).length ? { manifestUrls } : {})
+  };
+  return validateExperimentSpec({
+    schemaVersion,
+    experimentId,
+    content: { playlist: playlist.map(item => item.videoId) },
+    ...(network ? { network: sharedNetwork } : {}),
+    sessions: [
+      {
+        abr,
+        config: {
+          ...session,
+          ...(maxTimeS === null ? {} : { maxTimeS }),
+          ...(userModel ? { userModel } : {})
+        }
+      }
+    ],
+    ...(Object.keys(browser).length ? { browser } : {})
+  });
+}
+
 function validatedAbr(value) {
   const abr = object(value, 'abr');
   keys(abr, ['name', 'config'], 'abr');
@@ -199,39 +313,10 @@ function validatedPlaylist(playlist) {
     if (seen.has(item.videoId))
       throw new TypeError(`Duplicate videoId in playlist: ${item.videoId}`);
     seen.add(item.videoId);
-    if (item.manifestUrl !== undefined) {
-      if (typeof item.manifestUrl !== 'string' || !item.manifestUrl.trim())
-        throw new TypeError(`playlist[${index}].manifestUrl must be a nonempty URL`);
-      let url;
-      try {
-        url = new URL(item.manifestUrl, 'http://localhost/');
-      } catch {
-        throw new TypeError(`playlist[${index}].manifestUrl is not a valid URL`);
-      }
-      if (!['http:', 'https:'].includes(url.protocol))
-        throw new TypeError(`playlist[${index}].manifestUrl must use HTTP(S)`);
-    }
+    if (item.manifestUrl !== undefined)
+      assertManifestUrl(item.manifestUrl, `playlist[${index}].manifestUrl`);
     return { ...item };
   });
-}
-
-function validatedHttpFaults(faults) {
-  if (!Array.isArray(faults)) throw new TypeError('network.httpFaults must be an array');
-  for (const [i, f] of faults.entries()) {
-    const path = `network.httpFaults[${i}]`;
-    object(f, path);
-    keys(f, ['pathIncludes', 'status', 'truncateAfterBytes', 'occurrence'], path);
-    if (typeof f.pathIncludes !== 'string')
-      throw new TypeError(`${path}.pathIncludes must be a string`);
-    if (f.status !== undefined)
-      finiteNumber(f.status, `${path}.status`, { integer: true, min: 400 });
-    if (f.status !== undefined && f.status > 599)
-      throw new TypeError('HTTP fault status must be <= 599');
-    if (f.truncateAfterBytes !== undefined)
-      finiteNumber(f.truncateAfterBytes, `${path}.truncateAfterBytes`, { integer: true });
-    if (f.occurrence !== undefined)
-      finiteNumber(f.occurrence, `${path}.occurrence`, { integer: true, min: 1 });
-  }
 }
 
 /** Without `network` the simulator's default network applies; `null` means no emulation. */
@@ -263,13 +348,14 @@ function validatedNetwork(value) {
         assertParameter(entry, 'fault', key, `${path}.${key}`);
     }
   }
-  if (n.httpFaults !== undefined) validatedHttpFaults(n.httpFaults);
+  if (n.httpFaults !== undefined) assertHttpFaults(n.httpFaults, 'network.httpFaults');
   if (n.capacityGenerator !== undefined) {
     object(n.capacityGenerator, 'network.capacityGenerator');
     assertKnownParameters(n.capacityGenerator, 'capacityGenerator', 'network.capacityGenerator');
     validatedCapacityTrace(resolveCapacityGenerator(n.capacityGenerator).trace);
   }
   const network = { ...structuredClone(n), latencyMs: n.latencyMs ?? DEFAULT_NETWORK.latencyMs };
+  if (network.enabled) delete network.enabled;
   if (n.capacityTrace === undefined && n.capacityGenerator === undefined)
     network.capacityMbps ??= DEFAULT_NETWORK.capacityMbps;
   return network;
@@ -293,15 +379,17 @@ function validatedUserModel(input) {
 /**
  * Validate a browser experiment BEFORE changing an existing session or network profile.
  *
- * Parameters have the simulator's names, units, limits and defaults (src/core/SFVParameters.js).
- * The result states every default explicitly and passes validation again unchanged. Names of
- * earlier browser configurations are translated; `onWarning` receives one message for each.
+ * Accepts an experiment file with one session, as the simulator reads it, or a flat configuration.
+ * Returns the flat configuration that the player works with. It states every default explicitly
+ * and passes validation again unchanged. Names of earlier browser configurations are translated;
+ * `onWarning` receives one message for each.
  */
 export function validateBrowserExperimentConfig(
   value,
   { onWarning = message => console.warn(message) } = {}
 ) {
-  const input = translateDeprecated(object(value, 'experiment'), onWarning);
+  object(value, 'experiment');
+  const input = isFlat(value) ? translateDeprecated(value, onWarning) : flattenExperiment(value);
   keys(input, TOP_LEVEL, 'experiment');
   if (input.schemaVersion !== BROWSER_EXPERIMENT_SCHEMA_VERSION)
     throw new TypeError('experiment.schemaVersion must be 1');
@@ -369,6 +457,7 @@ export function resolveBrowserSession(config) {
   };
 }
 
+/** Validate the text of an experiment file. */
 export function parseBrowserExperimentConfig(json, options) {
   let value;
   try {
@@ -376,7 +465,13 @@ export function parseBrowserExperimentConfig(json, options) {
   } catch (error) {
     throw new SyntaxError(`Invalid experiment JSON: ${error.message}`);
   }
-  return validateBrowserExperimentConfig(value, options);
+  const config = validateBrowserExperimentConfig(value, options);
+  if (isFlat(value))
+    (options?.onWarning ?? console.warn)(
+      'This is the earlier browser format. The session export contains the experiment in the ' +
+        'current format, under browserExperiment.profile.experiment.'
+    );
+  return config;
 }
 
 /** Network profile with a materialized capacity trace, or null without emulation. */

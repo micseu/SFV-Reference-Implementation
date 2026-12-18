@@ -5,10 +5,11 @@ import { fileURLToPath } from 'node:url';
 import { SFVSimulationRunner } from '../src/simulation/SFVSimulationRunner.js';
 import { getRule } from '../src/rules/registry.js';
 import {
+  browserOnlySettings,
   validateExperimentSpec,
-  loadAndResolveDataset,
   SFV_EXPERIMENT_SCHEMA_VERSION
 } from '../src/experiment/SFVExperimentSpec.js';
+import { loadAndResolveDataset } from '../src/experiment/SFVDatasetLoader.js';
 import { writeCompactEventArtifacts, networkCapacityEvents } from './compact-event-artifacts.mjs';
 
 const projectRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -196,7 +197,8 @@ export function runExperiment(inputSpec, outputDirectory, { sourcePath = null } 
     summary,
     manifest,
     resolvedConfig,
-    drawnSessionTimings: runner.drawnSessionTimings
+    drawnSessionTimings: runner.drawnSessionTimings,
+    browserOnlySettings: browserOnlySettings(spec)
   };
 }
 
@@ -209,6 +211,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     try {
       const spec = JSON.parse(fs.readFileSync(specPath, 'utf8'));
       const result = runExperiment(spec, outputDirectory, { sourcePath: specPath });
+      for (const message of result.browserOnlySettings) console.error(`Note: ${message}`);
       const seconds = value => value.toFixed(2);
       for (const drawn of result.drawnSessionTimings) {
         const parts = [];
