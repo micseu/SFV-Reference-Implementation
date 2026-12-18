@@ -8,6 +8,16 @@ import { SFVExternalTransport } from './SFVExternalTransport.js';
 const EPS = 1e-8;
 const EVENT_TYPES = new Set(['DownloadProgress', 'DownloadCompleted', 'DownloadCancelled']);
 
+function normalizePlaybackTiming(config) {
+  const pt = config?.playbackTiming;
+  if (!pt || pt.mode !== 'causal-simple') return config;
+  if (pt.appendProcessingS !== undefined || pt.appendDurationS === undefined) return config;
+  const next = structuredClone(config);
+  next.playbackTiming.appendProcessingS = next.playbackTiming.appendDurationS;
+  delete next.playbackTiming.appendDurationS;
+  return next;
+}
+
 /** Shared-time SFV sessions behind the NetworkBackend API, without FikoRE wire semantics.
  * The external harness supplies a whole NetworkStep and receives opaque network actions only after
  * all UEs have processed the same step. No policy or simulated network is duplicated.
@@ -95,7 +105,7 @@ export class SFVNetworkStepHarness {
           if (!this.ended) this.actions.push(action);
         }
       });
-      const config = {
+      const config = normalizePlaybackTiming({
         sessionId: session.config?.sessionId ?? `${run_id}-ue${ue_id}`,
         ueId: ue_id,
         ...timingDefaults,
@@ -116,7 +126,7 @@ export class SFVNetworkStepHarness {
         },
         networkBackend: network_backend,
         rule: rawRuleConfig
-      };
+      });
       const controller = new SFVSimulationController({
         dataset,
         rule: new Rule(),
