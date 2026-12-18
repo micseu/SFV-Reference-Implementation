@@ -51,7 +51,7 @@ const TOP_LEVEL = [
 ];
 const NETWORK = ['capacityMbps', 'capacityTrace', 'capacityGenerator', 'latencyMs', 'faults'];
 const DEFAULT_NETWORK = PARAMETER_DEFAULTS.network;
-const USER_MODEL = ['type', 'seed', 'swipeTimesS', 'watchDurationRangeS'];
+const USER_MODEL = ['type', 'seed', 'swipeTimesS', 'watchDurationRangeS', 'fallbackVideoDurationS'];
 
 // Sections of PARAMETERS behind the names used for errors of a flat configuration.
 const SECTION_OF = { experiment: 'session', network: 'network', userModel: 'userModel' };
@@ -363,9 +363,18 @@ function validatedUserModel(input) {
   if (input.userModel === undefined || input.userModel === null) return null;
   const model = object(input.userModel, 'userModel');
   keys(model, USER_MODEL, 'userModel');
-  if (!['sequence', 'seeded'].includes(model.type))
-    throw new TypeError('userModel.type must be "sequence" or "seeded"');
+  if (!PARAMETERS.userModel.type.enum.includes(model.type))
+    throw new TypeError(
+      `userModel.type must be one of ${PARAMETERS.userModel.type.enum.map(v => `"${v}"`).join(', ')}`
+    );
   if (model.seed !== undefined) finiteNumber(model.seed, 'userModel.seed', { integer: true });
+  if (model.fallbackVideoDurationS !== undefined)
+    assertParameter(
+      model.fallbackVideoDurationS,
+      'userModel',
+      'fallbackVideoDurationS',
+      'userModel.fallbackVideoDurationS'
+    );
   return structuredClone(model);
 }
 

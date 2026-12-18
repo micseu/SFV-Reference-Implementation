@@ -156,6 +156,10 @@ test('the experiment schema checks the parameters of registered rules by name', 
       then: { properties: { config: { $ref: '#/$defs/abr' } } }
     },
     {
+      if: { properties: { name: { const: 'seconds' } } },
+      then: { properties: { config: { $ref: '#/$defs/rule-seconds' } } }
+    },
+    {
       if: { properties: { name: { const: 'test-lookahead' } } },
       then: { properties: { config: { $ref: '#/$defs/rule-test-lookahead' } } }
     }

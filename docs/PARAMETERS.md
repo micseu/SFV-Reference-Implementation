@@ -89,10 +89,10 @@ In `sessions[]`.
 
 In `sessions[].abr`.
 
-| Parameter | Value               | Default | Description                                                                                                                                                                |
-| --------- | ------------------- | ------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `name`    | `string`, non-empty | –       | _Required._ Registered rule: `current` (B1, current video only) or `prefetch` (B2, also preloads the next videos).                                                         |
-| `config`  | `object`            | –       | Parameters of the rule: the common ones below and those of the rule itself. See [Common rule parameters](#common-rule-parameters) and [Rule parameters](#rule-parameters). |
+| Parameter | Value               | Default | Description                                                                                                                                                                                                        |
+| --------- | ------------------- | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `name`    | `string`, non-empty | –       | _Required._ Registered rule: `current` (B1, current video only), `prefetch` (B2, segment-count lookahead), or `seconds` (seconds-normalized active and staircase preload budgets with optional archetype presets). |
+| `config`  | `object`            | –       | Parameters of the rule: the common ones below and those of the rule itself. See [Common rule parameters](#common-rule-parameters) and [Rule parameters](#rule-parameters).                                         |
 
 ## Common rule parameters
 
@@ -115,12 +115,13 @@ Every rule accepts these. Parameters of a single rule are listed under [Rule par
 
 In `timingDefaults.rule.throughput`, `sessions[].abr.config.throughput`, `sessions[].config.rule.throughput`.
 
-| Parameter       | Value          | Default  | Description                                                                   |
-| --------------- | -------------- | -------- | ----------------------------------------------------------------------------- |
-| `fastHalfLifeS` | `number`, s    | `3`      | Half-life of the fast moving average.                                         |
-| `slowHalfLifeS` | `number`, s    | `8`      | Half-life of the slow moving average.                                         |
-| `weightFactor`  | `number`, 1/ms | `0.0015` | Weight of a sample per millisecond of its download time.                      |
-| `safetyFactor`  | `number`       | `0.9`    | The rule uses this share of the lower of both averages to choose the quality. |
+| Parameter       | Value          | Default  | Description                                                                                                                                  |
+| --------------- | -------------- | -------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| `fastHalfLifeS` | `number`, s    | `3`      | Half-life of the fast moving average.                                                                                                        |
+| `slowHalfLifeS` | `number`, s    | `8`      | Half-life of the slow moving average.                                                                                                        |
+| `weightFactor`  | `number`, 1/ms | `0.0015` | Weight of a sample per millisecond of its download time.                                                                                     |
+| `safetyFactor`  | `number`       | `0.9`    | The rule uses this share of the lower of both averages to choose the quality.                                                                |
+| `includeTtfb`   | `boolean`      | `false`  | Measure sample download time from request start (`endTime - startTime`, including queue wait and TTFB) instead of `endTime - firstByteTime`. |
 
 ## Rule parameters
 
@@ -133,6 +134,32 @@ No parameters of its own.
 ### `prefetch` (SFVMultiVideoPrefetchRule)
 
 No parameters of its own.
+
+### `seconds` (SFVSecondsPolicyRule)
+
+| Parameter                | Value                                                                                                 | Default         | Description                                                                                                                                     |
+| ------------------------ | ----------------------------------------------------------------------------------------------------- | --------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| `archetype`              | `"B0_Legacy"` or `"A1_Zapper"` or `"A2_Quality"` or `"A3_FastStart"` or `"A4_Eco"` or `"A5_Balanced"` | –               | Named preset in `SFV_ARCHETYPE_PRESETS` providing base defaults; explicit fields in `abr.config` override the preset.                           |
+| `activeTargetS`          | `number`, > 0, s                                                                                      | `8`             | Playable media ahead of the playhead kept buffered or requested for the active video (at least one segment is always permitted).                |
+| `maxPreloadS`            | `number`, ≥ 0, s                                                                                      | `14`            | Total media duration across upcoming videos that may be cached or in flight simultaneously. `0` disables cross-video prefetching.               |
+| `preloadPerVideoS`       | `number`, > 0, s                                                                                      | `4`             | Uniform media duration preloaded per upcoming video when `staircasePreloadS` is not set.                                                        |
+| `staircasePreloadS`      | `array`, s                                                                                            | –               | Per-video preload horizon `[s_1, ..., s_N]` in non-negative seconds for the next `N` videos, overriding `preloadPerVideoS`.                     |
+| `breadthFirstPrefetch`   | `boolean`                                                                                             | `false`         | Schedule segment 0 across all lookahead videos round-robin before requesting segment 1 of any upcoming video.                                   |
+| `gateActiveBufferS`      | `number`, ≥ 0, s                                                                                      | `4`             | Minimum playable buffer on the active video (clamped near video end) required before admitting new media prefetches.                            |
+| `preemptActiveBufferS`   | `number`, ≥ 0, s                                                                                      | `2`             | Active playable buffer threshold below which queued or active media prefetches for future videos are aborted (`0` disables preemption).         |
+| `sequentialPacing`       | `boolean`                                                                                             | `true`          | Limit scheduling to at most one active-video media request in flight and `maxPrefetchInFlight` future-video media requests.                     |
+| `maxPrefetchInFlight`    | `integer`, ≥ 1                                                                                        | `1`             | Maximum concurrent media prefetch requests across upcoming videos when `sequentialPacing` is enabled.                                           |
+| `abrLaw`                 | `"goodput_stock"` or `"goodput_ttfb"` or `"quality_greedy"` or `"bola_vmaf"` or `"hybrid_vmaf"`       | `"hybrid_vmaf"` | Bitrate selection law: `goodput_stock` (transfer-only EWMA), `goodput_ttfb` (TTFB-aware EWMA), `quality_greedy`, `bola_vmaf`, or `hybrid_vmaf`. |
+| `safetyFactor`           | `number`, > 0, ≤ 2                                                                                    | `0.85`          | Throughput safety multiplier applied by `goodput_stock` and `goodput_ttfb` when `throughput.safetyFactor` is not explicitly set.                |
+| `prefetchScale`          | `number`, > 0, ≤ 1                                                                                    | `0.75`          | Additional throughput budget multiplier applied to background prefetch requests.                                                                |
+| `firstSegmentLowestRung` | `boolean`                                                                                             | `false`         | Always select the lowest-bitrate representation for segment 0 of a video to minimize cold-start and uncached transition latency.                |
+| `coldStartMaxVmaf`       | `number`, ≥ 0, ≤ 100                                                                                  | –               | Maximum `targetVmaf` (or `vmaf`) allowed before the first media segment completes downloading.                                                  |
+| `activeMaxTargetVmaf`    | `number`, ≥ 0, ≤ 100                                                                                  | –               | Optional `targetVmaf` ceiling for active-video media requests (e.g. data-saver).                                                                |
+| `prefetchMaxTargetVmaf`  | `number`, ≥ 0, ≤ 100                                                                                  | –               | Optional `targetVmaf` ceiling for background prefetch requests.                                                                                 |
+| `bolaMinS`               | `number`, ≥ 0, s                                                                                      | `2`             | Lower reservoir threshold for `bola_vmaf`.                                                                                                      |
+| `bolaMaxS`               | `number`, > 0, s                                                                                      | `8`             | Upper buffer horizon for `bola_vmaf`.                                                                                                           |
+| `hybridLowS`             | `number`, ≥ 0, s                                                                                      | `2`             | Active buffer threshold where `hybrid_vmaf` begins ramping above its 0.55 floor.                                                                |
+| `hybridHighS`            | `number`, > 0, s                                                                                      | `6`             | Active buffer threshold where `hybrid_vmaf` reaches its 0.90 ceiling.                                                                           |
 
 ## Session parameters
 
@@ -185,14 +212,15 @@ Same meaning as under [Network](#network).
 
 In `timingDefaults.userModel`, `sessions[].config.userModel`.
 
-| Parameter             | Value                      | Default | Description                                                                                                                                                                                                                                      |
-| --------------------- | -------------------------- | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `type`                | `"sequence"` or `"seeded"` | –       | _Required._ `sequence` swipes at `swipeTimesS`; `seeded` draws the watch time of each video from the seed.                                                                                                                                       |
-| `seed`                | `integer`                  | –       | Seed of a `seeded` model. Default: session `seed`.                                                                                                                                                                                               |
-| `swipeTimesS`         | `number[]`, items ≥ 0, s   | –       | Swipe times of a `sequence` model, after the session start.                                                                                                                                                                                      |
-| `tracePath`           | `string`                   | –       | File with the swipe times, relative to the experiment file: an array or `{ "swipeTimesS": [...] }`. Browser: not supported; the browser cannot read files; use swipeTimesS (experiment-config.input.json of a simulator run contains the trace). |
-| `watchDurationRangeS` | `[min, max]`, items ≥ 0, s | –       | Watch time per video of a `seeded` model, drawn uniformly from `[min, max]`.                                                                                                                                                                     |
-| `resolvedTracePath`   | `string`                   | –       | Written by `run-experiment` into its exported input: the file the swipe times came from. Not read.                                                                                                                                               |
+| Parameter                | Value                                                              | Default | Description                                                                                                                                                                                                                                      |
+| ------------------------ | ------------------------------------------------------------------ | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `type`                   | `"sequence"` or `"seeded"` or `"jung_2025"` or `"hunt_then_watch"` | –       | _Required._ `sequence` swipes at `swipeTimesS`; `seeded` draws uniform watch times from `watchDurationRangeS`; `jung_2025` draws completion-share quartiles; `hunt_then_watch` alternates bursts of rapid skips with engaged watches.            |
+| `seed`                   | `integer`                                                          | –       | Seed of a random user model. Default: session `seed`.                                                                                                                                                                                            |
+| `swipeTimesS`            | `number[]`, items ≥ 0, s                                           | –       | Swipe times of a `sequence` model, after the session start.                                                                                                                                                                                      |
+| `tracePath`              | `string`                                                           | –       | File with the swipe times, relative to the experiment file: an array or `{ "swipeTimesS": [...] }`. Browser: not supported; the browser cannot read files; use swipeTimesS (experiment-config.input.json of a simulator run contains the trace). |
+| `watchDurationRangeS`    | `[min, max]`, items ≥ 0, s                                         | –       | Watch time per video of a `seeded` model, drawn uniformly from `[min, max]`.                                                                                                                                                                     |
+| `fallbackVideoDurationS` | `number`, > 0, s                                                   | `12`    | Video duration assumed by `jung_2025` and `hunt_then_watch` when clip durations are not known before playback.                                                                                                                                   |
+| `resolvedTracePath`      | `string`                                                           | –       | Written by `run-experiment` into its exported input: the file the swipe times came from. Not read.                                                                                                                                               |
 
 ## Scheduling
 

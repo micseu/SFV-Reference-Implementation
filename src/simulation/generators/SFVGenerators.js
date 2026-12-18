@@ -126,7 +126,7 @@ export function resolveCapacityGenerator(model) {
 /** Swipes are session-relative, and never generated beyond the session horizon. */
 export function resolveUserInteractions(
   model,
-  { seed = 1, maxSwipes = 0, horizonS = Infinity } = {}
+  { seed = 1, maxSwipes = 0, horizonS = Infinity, videoDurationsS = null } = {}
 ) {
   if (!model || typeof model !== 'object') throw new TypeError('userModel must be an object');
   if (!Number.isSafeInteger(maxSwipes) || maxSwipes < 0) throw new TypeError('Invalid maxSwipes');
@@ -139,15 +139,80 @@ export function resolveUserInteractions(
     }
     return times.filter(t => t < horizonS).slice(0, maxSwipes);
   }
-  if (model.type !== 'seeded') throw new TypeError('userModel type must be sequence or seeded');
-  const range = nonNegativeRange(model.watchDurationRangeS, 'watchDurationRangeS', true);
+  if (!PARAMETERS.userModel.type.enum.includes(model.type)) {
+    throw new TypeError(
+      `userModel type must be one of ${PARAMETERS.userModel.type.enum.join(', ')}`
+    );
+  }
+  const fallbackDur =
+    model.fallbackVideoDurationS ?? PARAMETER_DEFAULTS.userModel.fallbackVideoDurationS;
+  if (!Number.isFinite(fallbackDur) || fallbackDur <= 0) {
+    throw new TypeError('fallbackVideoDurationS must be a positive number');
+  }
+  const clipDuration = index => {
+    const dur = Array.isArray(videoDurationsS) ? videoDurationsS[index] : undefined;
+    return Number.isFinite(dur) && dur > 0 ? dur : fallbackDur;
+  };
+
+  if (model.type === 'seeded') {
+    const range = nonNegativeRange(model.watchDurationRangeS, 'watchDurationRangeS', true);
+    const rng = new SFVSeededGenerator(model.seed ?? seed);
+    const times = [];
+    let t = 0;
+    for (let i = 0; i < maxSwipes; i += 1) {
+      t += rng.between(...range);
+      if (t >= horizonS) break;
+      times.push(t);
+    }
+    return times;
+  }
+
   const rng = new SFVSeededGenerator(model.seed ?? seed);
   const times = [];
   let t = 0;
+
+  if (model.type === 'jung_2025') {
+    // Completion-share quartiles from Jung et al. (MMSys 2025, doi:10.1145/3715668.3736346):
+    // 36.51% [8%, 25%], 9.06% [25%, 50%], 7.58% [50%, 75%], 46.85% [75%, 100%], floored at 1.0 s.
+    for (let i = 0; i < maxSwipes; i += 1) {
+      const u = rng.next();
+      let share;
+      if (u < 0.3651) share = rng.between(0.08, 0.25);
+      else if (u < 0.3651 + 0.0906) share = rng.between(0.25, 0.5);
+      else if (u < 0.3651 + 0.0906 + 0.0758) share = rng.between(0.5, 0.75);
+      else share = rng.between(0.75, 1.0);
+      t += Math.max(1.0, share * clipDuration(i));
+      if (t >= horizonS) break;
+      times.push(Math.round(t * 10000) / 10000);
+    }
+    return times;
+  }
+
+  // `hunt_then_watch`: bursts of 3-5 rapid skips (0.85-1.95 s) alternating with 1-2 engaged watches.
+  let mode = 'hunt';
+  let remaining = Math.floor(rng.between(3.0, 5.999));
   for (let i = 0; i < maxSwipes; i += 1) {
-    t += rng.between(...range);
+    let dt;
+    if (mode === 'hunt') {
+      dt = rng.between(0.85, 1.95);
+      remaining -= 1;
+      if (remaining <= 0) {
+        mode = 'watch';
+        remaining = rng.next() < 0.7 ? 1 : 2;
+      }
+    } else {
+      const dur = clipDuration(i);
+      const share = rng.between(0.78, 1.0);
+      dt = Math.max(Math.min(8.0, dur), Math.min(dur, share * dur));
+      remaining -= 1;
+      if (remaining <= 0) {
+        mode = 'hunt';
+        remaining = Math.floor(rng.between(3.0, 5.999));
+      }
+    }
+    t += dt;
     if (t >= horizonS) break;
-    times.push(t);
+    times.push(Math.round(t * 10000) / 10000);
   }
   return times;
 }
