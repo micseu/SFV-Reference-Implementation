@@ -2,7 +2,8 @@
  * Single definition of every experiment parameter: name, type, limits, unit and default.
  *
  * The simulator is authoritative; the browser player uses the same names, limits and defaults.
- * `schemas/experiment-v1.schema.json` describes the same parameters; a test keeps both in sync.
+ * `npm run docs:parameters` generates docs/PARAMETERS.md and `schemas/experiment-v1.schema.json`
+ * from it; the tests fail while either is out of date.
  *
  * Field properties:
  * - type: integer, number, boolean, string, array, object, range ([min, max]), or trace
@@ -11,13 +12,22 @@
  * - default: value used when the parameter is left out (Infinity = unlimited)
  * - nullable: null is accepted and means unlimited, because JSON cannot express Infinity
  * - aliasOf: alternative spelling of another parameter of the same section
- * - enum: allowed values of a string
+ * - enum: allowed values
  * - ruleConfig: parameters of the selected ABR rule, checked by `src/rules/registry.js`
  * - section / items / values: section that describes a nested object, each array item, or each
  *   value of a map
  * - description: one or two sentences for the parameter reference (docs/PARAMETERS.md, generated
  *   by `npm run docs:parameters`)
  * - simulatorOnly: why the browser player rejects the parameter
+ *
+ * The simulator checks the following elsewhere, often when it builds the run; they are stated here
+ * for the JSON schema and the reference. test/parameters.test.js checks that the simulator rejects
+ * values that break them.
+ * - required: the parameter must be given
+ * - nonEmpty: a string must not be empty, an array needs at least one item
+ * - itemType: type of each item of an array, or of each value of an object; strings must not be
+ *   empty
+ * - itemMin / itemMax: inclusive limits of each item of an array or range
  */
 // Hint for parameters that name a file, which the browser player cannot read.
 const RUN_HINT = ' (experiment-config.input.json of a simulator run contains the trace)';
@@ -59,9 +69,16 @@ const NETWORK_LIMITS = {
 export const PARAMETERS = deepFreeze({
   experiment: {
     $schema: { type: 'string', description: 'Path or URL of the JSON schema, for editors.' },
-    schemaVersion: { type: 'integer', description: 'Version of the file format; must be 1.' },
+    schemaVersion: {
+      type: 'integer',
+      enum: [1],
+      required: true,
+      description: 'Version of the file format.'
+    },
     experimentId: {
       type: 'string',
+      required: true,
+      nonEmpty: true,
       description: 'Name of the experiment, written to all outputs.'
     },
     content: {
@@ -83,6 +100,8 @@ export const PARAMETERS = deepFreeze({
     sessions: {
       type: 'array',
       items: 'sessionEntry',
+      required: true,
+      nonEmpty: true,
       description: 'The sessions (users) of the experiment. The browser player runs exactly one.'
     },
     browser: {
@@ -105,10 +124,13 @@ export const PARAMETERS = deepFreeze({
     },
     videos: {
       type: 'array',
+      itemType: 'string',
       description: 'IDs of the dataset videos that may be used. Without it, all of them.'
     },
     playlist: {
       type: 'array',
+      itemType: 'string',
+      nonEmpty: true,
       description:
         'Order in which the videos are shown. Without it, `videos`. The browser player requires one of the two.'
     }
@@ -146,17 +168,23 @@ export const PARAMETERS = deepFreeze({
   capacityGenerator: {
     type: {
       type: 'string',
+      enum: ['sequence', 'seeded'],
+      required: true,
       description: '`sequence` uses `trace` as it is; `seeded` draws a trace from the seed.'
     },
     trace: { type: 'trace', description: 'Capacity trace of a `sequence` generator.' },
     seed: { type: 'integer', default: 1, description: 'Seed of a `seeded` generator.' },
     capacityChoicesMbps: {
       type: 'array',
+      itemType: 'number',
+      itemMin: 0,
+      nonEmpty: true,
       unit: 'Mbit/s',
       description: 'Capacities that a `seeded` generator chooses from, with equal probability.'
     },
     holdDurationRangeS: {
       type: 'range',
+      itemMin: 0,
       unit: 's',
       description: 'How long each capacity holds, drawn uniformly from `[min, max]`.'
     },
@@ -171,7 +199,8 @@ export const PARAMETERS = deepFreeze({
     videoId: { type: 'string', description: 'Only requests of this video.' },
     resourceType: {
       type: 'string',
-      description: 'Only `manifest`, `init` or `media` requests.'
+      enum: ['manifest', 'init', 'media'],
+      description: 'Only requests of this type.'
     },
     representationId: { type: 'string', description: 'Only requests of this quality.' },
     segmentIndex: { type: 'integer', min: 0, description: 'Only this media segment.' },
@@ -186,7 +215,12 @@ export const PARAMETERS = deepFreeze({
     }
   },
   sessionEntry: {
-    abr: { type: 'object', section: 'abrEntry', description: 'ABR rule of the session.' },
+    abr: {
+      type: 'object',
+      section: 'abrEntry',
+      required: true,
+      description: 'ABR rule of the session.'
+    },
     config: {
       type: 'object',
       section: 'session',
@@ -196,6 +230,8 @@ export const PARAMETERS = deepFreeze({
   abrEntry: {
     name: {
       type: 'string',
+      required: true,
+      nonEmpty: true,
       description:
         'Registered rule: `current` (B1, current video only) or `prefetch` (B2, also preloads the next videos).'
     },
@@ -225,6 +261,7 @@ export const PARAMETERS = deepFreeze({
     },
     manifestUrls: {
       type: 'object',
+      itemType: 'string',
       description:
         'Manifest URL by video ID. Without it, the packaged `media/<videoId>/manifest-video-only.mpd`.'
     }
@@ -232,7 +269,8 @@ export const PARAMETERS = deepFreeze({
   httpFault: {
     pathIncludes: {
       type: 'string',
-      description: 'Required. Only requests whose path contains this text.'
+      required: true,
+      description: 'Only requests whose path contains this text.'
     },
     status: {
       type: 'integer',
@@ -372,6 +410,7 @@ export const PARAMETERS = deepFreeze({
     },
     sessionStartWindowS: {
       type: 'range',
+      itemMin: 0,
       unit: 's',
       description: 'Start drawn uniformly from `[min, max]`. Instead of `sessionStartTimeS`.'
     },
@@ -389,11 +428,14 @@ export const PARAMETERS = deepFreeze({
     },
     sessionDurationRangeS: {
       type: 'range',
+      itemMin: 0,
       unit: 's',
       description: 'Duration drawn uniformly from `[min, max]`. Instead of `sessionDurationS`.'
     },
     swipeTimesS: {
       type: 'array',
+      itemType: 'number',
+      itemMin: 0,
       unit: 's',
       description:
         'Swipe times after the session start; short for a `sequence` user model. Instead of `userModel`.'
@@ -435,12 +477,16 @@ export const PARAMETERS = deepFreeze({
   userModel: {
     type: {
       type: 'string',
+      enum: ['sequence', 'seeded'],
+      required: true,
       description:
         '`sequence` swipes at `swipeTimesS`; `seeded` draws the watch time of each video from the seed.'
     },
     seed: { type: 'integer', description: 'Seed of a `seeded` model. Default: session `seed`.' },
     swipeTimesS: {
       type: 'array',
+      itemType: 'number',
+      itemMin: 0,
       unit: 's',
       description: 'Swipe times of a `sequence` model, after the session start.'
     },
@@ -452,6 +498,7 @@ export const PARAMETERS = deepFreeze({
     },
     watchDurationRangeS: {
       type: 'range',
+      itemMin: 0,
       unit: 's',
       description: 'Watch time per video of a `seeded` model, drawn uniformly from `[min, max]`.'
     },
@@ -524,8 +571,10 @@ export const PARAMETERS = deepFreeze({
   playbackTiming: {
     mode: {
       type: 'string',
+      enum: ['causal-simple', 'browser-platform-trace'],
+      required: true,
       description:
-        'Required. `causal-simple` uses the fixed delays below; `browser-platform-trace` uses delays measured in a browser recording, written by the replay scripts.'
+        '`causal-simple` uses the fixed delays below; `browser-platform-trace` uses delays measured in a browser recording, written by the replay scripts.'
     },
     slotPreparationS: {
       type: 'number',
@@ -592,6 +641,10 @@ export const PARAMETERS = deepFreeze({
     },
     sampleOffsetsS: {
       type: 'array',
+      itemType: 'number',
+      itemMin: 0,
+      itemMax: 100000,
+      nonEmpty: true,
       unit: 's',
       description: 'Times of playback position samples after playback start.'
     }

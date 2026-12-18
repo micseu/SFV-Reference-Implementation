@@ -8,6 +8,7 @@ import { validateBrowserExperimentConfig } from '../src/browser/SFVBrowserExperi
 import { validateExperimentSpec } from '../src/experiment/SFVExperimentSpec.js';
 import { SFVCurrentVideoRule } from '../src/rules/SFVCurrentVideoRule.js';
 import { getRule, registerRule, ruleNames } from '../src/rules/registry.js';
+import { experimentSchema } from '../scripts/generate-experiment-schema.mjs';
 import { parameterReference } from '../scripts/generate-parameter-docs.mjs';
 
 const seen = [];
@@ -143,5 +144,34 @@ test('the parameter reference lists the parameters of registered rules', async (
     section,
     /\| `lookaheadS` +\| `number`, ≥ 0, s +\| `4` +\| Playback time the rule looks ahead\. +\|/
   );
-  assert.match(section, /\| `mode` +\| `string`/);
+  assert.match(section, /\| `mode` +\| `"safe"` or `"fast"` +\|/);
+});
+
+test('the experiment schema checks the parameters of registered rules by name', async () => {
+  const schema = JSON.parse(await experimentSchema());
+  const { allOf } = schema.$defs.abrEntry;
+  assert.deepEqual(allOf, [
+    {
+      if: { properties: { name: { enum: ['current', 'prefetch'] } } },
+      then: { properties: { config: { $ref: '#/$defs/abr' } } }
+    },
+    {
+      if: { properties: { name: { const: 'test-lookahead' } } },
+      then: { properties: { config: { $ref: '#/$defs/rule-test-lookahead' } } }
+    }
+  ]);
+  const { properties } = schema.$defs['rule-test-lookahead'];
+  assert.deepEqual(Object.keys(properties), [
+    ...Object.keys(schema.$defs.abr.properties),
+    'lookaheadS',
+    'mode',
+    'weights'
+  ]);
+  assert.deepEqual(properties.lookaheadS, {
+    type: 'number',
+    minimum: 0,
+    default: 4,
+    description: 'Playback time the rule looks ahead. Unit: s.'
+  });
+  assert.deepEqual(properties.mode, { enum: ['safe', 'fast'], default: 'safe' });
 });

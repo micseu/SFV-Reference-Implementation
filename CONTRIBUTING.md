@@ -60,7 +60,8 @@ Unknown parameters and invalid values are then rejected, and no validator needs 
 
 Give every parameter a `description`, in the rule or in `src/core/SFVParameters.js`.
 After changing parameters, run `npm run docs:parameters` to regenerate
-[docs/PARAMETERS.md](docs/PARAMETERS.md); the tests fail while it is out of date.
+[docs/PARAMETERS.md](docs/PARAMETERS.md) and `schemas/experiment-v1.schema.json`; the tests
+fail while either is out of date.
 
 The Prettier reformat is listed in `.git-blame-ignore-revs`. To have local
 `git blame` skip it, run once per clone:

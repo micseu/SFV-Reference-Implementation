@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { SFVMediaNetworkEmulator } from '../scripts/network/SFVMediaNetworkEmulator.mjs';
 import { validateBrowserExperimentConfig } from '../src/browser/SFVBrowserExperimentConfig.js';
 import { normalizeSchedulingConfig } from '../src/core/SFVConfig.js';
@@ -8,9 +10,12 @@ import { PARAMETER_DEFAULTS, PARAMETERS } from '../src/core/SFVParameters.js';
 import { validateExperimentSpec } from '../src/experiment/SFVExperimentSpec.js';
 import { SFVSegmentStore } from '../src/media/SFVSegmentStore.js';
 import { PARAMETER_DOCS_PATH, parameterReference } from '../scripts/generate-parameter-docs.mjs';
+import {
+  EXPERIMENT_SCHEMA_PATH,
+  experimentSchema
+} from '../scripts/generate-experiment-schema.mjs';
+import { runExperiment } from '../scripts/run-experiment.mjs';
 import { normalizeRetryPolicy } from '../src/request/SFVRetryPolicy.js';
-
-const readJson = name => JSON.parse(fs.readFileSync(new URL(name, import.meta.url), 'utf8'));
 
 function simulatorSpec({ config = {}, abrConfig = {}, ...rest } = {}) {
   return {
@@ -176,31 +181,112 @@ test('network emulator uses the shared network defaults', () => {
   emulator.close();
 });
 
-test('experiment JSON schema describes exactly the shared parameters', () => {
-  const schema = readJson('../schemas/experiment-v1.schema.json');
-  const sections = { experiment: schema, ...schema.$defs };
-  assert.deepEqual(Object.keys(sections).sort(), Object.keys(PARAMETERS).sort());
-  for (const [section, fields] of Object.entries(PARAMETERS)) {
-    const { properties, additionalProperties } = sections[section];
-    assert.equal(additionalProperties, false, section);
-    assert.deepEqual(Object.keys(properties).sort(), Object.keys(fields).sort(), section);
-    for (const [name, field] of Object.entries(fields)) {
-      const label = `${section}.${name}`;
-      const property = properties[name];
-      assert.equal(property.minimum, field.min, label);
-      assert.equal(property.exclusiveMinimum, field.exclusiveMin, label);
-      assert.equal(property.maximum, field.max, label);
-      // JSON cannot express Infinity; the schema states null for unlimited.
-      assert.equal(property.default, field.default === Infinity ? null : field.default, label);
-      // The parameters depend on abr.name, so the schema leaves them open here (see abrEntry).
-      if (field.ruleConfig) assert.equal(property.type, 'object', label);
-      if (field.section) assert.equal(property.$ref, `#/$defs/${field.section}`, label);
-      if (field.items) assert.equal(property.items.$ref, `#/$defs/${field.items}`, label);
-      if (field.values)
-        assert.equal(property.additionalProperties.$ref, `#/$defs/${field.values}`, label);
-      if (['integer', 'number', 'boolean'].includes(field.type) && property.const === undefined)
-        assert.deepEqual(property.type, field.nullable ? [field.type, 'null'] : field.type, label);
+test('the experiment JSON schema is generated from the shared parameters', async () => {
+  assert.equal(
+    fs.readFileSync(EXPERIMENT_SCHEMA_PATH, 'utf8'),
+    await experimentSchema(),
+    'schemas/experiment-v1.schema.json is out of date; run npm run docs:parameters'
+  );
+});
+
+// Each case breaks one constraint that the definition states for the schema and the reference.
+const userModel = model => s => (s.sessions[0].config.userModel = model);
+const generator = fields => s =>
+  (s.network = {
+    capacityGenerator: {
+      type: 'seeded',
+      capacityChoicesMbps: [5],
+      holdDurationRangeS: [1, 2],
+      changes: 1,
+      ...fields
     }
+  });
+const sampleOffsets = sampleOffsetsS => s =>
+  (s.sessions[0].config.playbackTiming = {
+    mode: 'browser-platform-trace',
+    videos: Object.fromEntries(
+      s.content.playlist.map(id => [
+        id,
+        { slotReadyAtS: 0, startupDelayS: 0, recoveryDelayS: 0, sampleOffsetsS }
+      ])
+    )
+  });
+const CAUSAL_TIMING = {
+  slotPreparationS: 0,
+  appendProcessingS: 0,
+  startupDelayS: 0,
+  recoveryDelayS: 0,
+  observationIntervalS: 0.1
+};
+const VIOLATIONS = {
+  'experiment.schemaVersion.enum': s => (s.schemaVersion = 2),
+  'experiment.schemaVersion.required': s => delete s.schemaVersion,
+  'experiment.experimentId.required': s => delete s.experimentId,
+  'experiment.experimentId.nonEmpty': s => (s.experimentId = ''),
+  'experiment.sessions.required': s => delete s.sessions,
+  'experiment.sessions.nonEmpty': s => (s.sessions = []),
+  'content.videos.itemType': s => (s.content.videos = ['v1', 2]),
+  'content.playlist.itemType': s => (s.content.playlist = ['v1', '']),
+  'content.playlist.nonEmpty': s => (s.content.playlist = []),
+  'capacityGenerator.type.enum': generator({ type: 'random' }),
+  'capacityGenerator.type.required': generator({ type: undefined }),
+  'capacityGenerator.capacityChoicesMbps.itemType': generator({ capacityChoicesMbps: ['5'] }),
+  'capacityGenerator.capacityChoicesMbps.itemMin': generator({ capacityChoicesMbps: [-1] }),
+  'capacityGenerator.capacityChoicesMbps.nonEmpty': generator({ capacityChoicesMbps: [] }),
+  'capacityGenerator.holdDurationRangeS.itemMin': generator({ holdDurationRangeS: [-1, 2] }),
+  'fault.resourceType.enum': s => (s.network = { faults: [{ resourceType: 'audio' }] }),
+  'sessionEntry.abr.required': s => delete s.sessions[0].abr,
+  'abrEntry.name.required': s => delete s.sessions[0].abr.name,
+  'abrEntry.name.nonEmpty': s => (s.sessions[0].abr.name = ''),
+  'browser.manifestUrls.itemType': s => (s.browser = { manifestUrls: { v1: '' } }),
+  'httpFault.pathIncludes.required': s => (s.browser = { httpFaults: [{ status: 500 }] }),
+  'session.sessionStartWindowS.itemMin': s => (s.sessions[0].config.sessionStartWindowS = [-1, 1]),
+  'session.sessionDurationRangeS.itemMin': s =>
+    (s.sessions[0].config.sessionDurationRangeS = [-1, 1]),
+  'session.swipeTimesS.itemType': s => (s.sessions[0].config.swipeTimesS = ['1']),
+  'session.swipeTimesS.itemMin': s => (s.sessions[0].config.swipeTimesS = [-1]),
+  'userModel.type.enum': userModel({ type: 'random' }),
+  'userModel.type.required': userModel({ swipeTimesS: [1] }),
+  'userModel.swipeTimesS.itemType': userModel({ type: 'sequence', swipeTimesS: ['1'] }),
+  'userModel.swipeTimesS.itemMin': userModel({ type: 'sequence', swipeTimesS: [-1] }),
+  'userModel.watchDurationRangeS.itemMin': userModel({
+    type: 'seeded',
+    watchDurationRangeS: [-1, 1]
+  }),
+  'playbackTiming.mode.enum': s =>
+    (s.sessions[0].config.playbackTiming = { mode: 'other', ...CAUSAL_TIMING }),
+  'playbackTiming.mode.required': s => (s.sessions[0].config.playbackTiming = CAUSAL_TIMING),
+  'playbackTimingVideo.sampleOffsetsS.itemType': sampleOffsets(['0']),
+  'playbackTimingVideo.sampleOffsetsS.itemMin': sampleOffsets([-1]),
+  'playbackTimingVideo.sampleOffsetsS.itemMax': sampleOffsets([100001]),
+  'playbackTimingVideo.sampleOffsetsS.nonEmpty': sampleOffsets([])
+};
+
+test('the simulator rejects every value that breaks a constraint of the schema', () => {
+  const constraints = ['enum', 'required', 'nonEmpty', 'itemType', 'itemMin', 'itemMax'];
+  const stated = Object.entries(PARAMETERS).flatMap(([section, fields]) =>
+    Object.entries(fields).flatMap(([name, field]) =>
+      constraints.filter(key => field[key] !== undefined).map(key => `${section}.${name}.${key}`)
+    )
+  );
+  assert.deepEqual(Object.keys(VIOLATIONS).sort(), stated.sort(), 'one case per constraint');
+
+  const output = fs.mkdtempSync(path.join(os.tmpdir(), 'sfv-constraints-'));
+  try {
+    const valid = () => ({
+      schemaVersion: 1,
+      experimentId: 'constraints',
+      content: { playlist: ['v1', 'v2'] },
+      sessions: [{ abr: { name: 'prefetch' }, config: { maxTimeS: 2 } }]
+    });
+    assert.doesNotThrow(() => runExperiment(valid(), path.join(output, 'valid')));
+    for (const [name, violate] of Object.entries(VIOLATIONS)) {
+      const spec = valid();
+      violate(spec);
+      assert.throws(() => runExperiment(spec, path.join(output, name)), TypeError, name);
+    }
+  } finally {
+    fs.rmSync(output, { recursive: true, force: true });
   }
 });
 

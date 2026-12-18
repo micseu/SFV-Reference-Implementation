@@ -6,7 +6,7 @@ import {
 } from '../core/SFVParameters.js';
 import { assertRuleConfig, ruleNames } from '../rules/registry.js';
 
-export const SFV_EXPERIMENT_SCHEMA_VERSION = 1;
+export const SFV_EXPERIMENT_SCHEMA_VERSION = PARAMETERS.experiment.schemaVersion.enum[0];
 
 function assertObject(value, name) {
   if (!value || typeof value !== 'object' || Array.isArray(value))
@@ -195,6 +195,17 @@ export function validateExperimentSpec(spec) {
       throw new TypeError(
         'Request concurrency is a per-UE scheduling setting, not a network setting'
       );
+    if (spec.network.faults !== undefined) {
+      if (!Array.isArray(spec.network.faults))
+        throw new TypeError('network.faults must be an array');
+      for (const [i, fault] of spec.network.faults.entries()) {
+        assertObject(fault, `network.faults[${i}]`);
+        // Unknown names are reported by assertKnownParameters below.
+        for (const [name, value] of Object.entries(fault))
+          if (value !== undefined && Object.hasOwn(PARAMETERS.fault, name))
+            assertParameter(value, 'fault', name, `network.faults[${i}].${name}`);
+      }
+    }
   }
   validateBrowserSettings(spec);
   // Last, so that the more specific messages above take precedence.
