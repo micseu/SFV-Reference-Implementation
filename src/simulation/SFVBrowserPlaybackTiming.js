@@ -12,7 +12,7 @@ export function extractBrowserPlaybackTiming(browser, playlist) {
   const valid = number => typeof number === 'number' && Number.isFinite(number) && number >= 0;
   for (const videoId of playlist) {
     // The user opens the first video by starting the session and every other one by swiping to it.
-    // VIDEO_ACTIVATED is no reference: the browser logs it when the slot is already ready.
+    // Not VIDEO_ACTIVATED: earlier browser recordings logged it only once the slot was ready.
     const opened = events.find(e =>
       videoId === playlist[0]
         ? e.eventType === 'SESSION_STARTED'

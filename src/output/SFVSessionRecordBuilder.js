@@ -31,6 +31,21 @@ export class SFVSessionRecordBuilder {
         .filter(event => event.eventType === 'VIDEO_ACTIVATED')
         .map(event => [event.videoId, event.time])
     );
+    const sessionStart = allEvents.find(event => event.eventType === 'SESSION_STARTED');
+    /** When the user opened the video: session start for the first one, the swipe for the others. */
+    const opened = (videoId, index) => {
+      if (index === 0 && Number.isFinite(sessionStart?.time))
+        return { time: sessionStart.time, reference: 'session_start' };
+      const swipe = userEvents.find(
+        event => event.eventType === 'SWIPE' && event.toVideoId === videoId
+      );
+      if (Number.isFinite(swipe?.time)) return { time: swipe.time, reference: 'swipe' };
+      // Records built without user events.
+      const activated = activationTimes.get(videoId);
+      return Number.isFinite(activated)
+        ? { time: activated, reference: 'video_activated' }
+        : { time: null, reference: null };
+    };
 
     const dataWastage = calculateDataWastage({
       dataset,
@@ -82,7 +97,7 @@ export class SFVSessionRecordBuilder {
       };
       const videoDataWastage = dataWastage.byVideo.get(video.videoId);
 
-      const activationTime = activationTimes.get(video.videoId);
+      const activation = opened(video.videoId, index);
       const firstRequest = videoRequests
         .filter(request => Number.isFinite(request.firstByteTime))
         .sort((a, b) => a.startTime - b.startTime)[0];
@@ -100,9 +115,12 @@ export class SFVSessionRecordBuilder {
           ? firstRequest.firstByteTime - firstRequest.startTime
           : null,
         initial_loading_delay_s:
-          playbackStarted && Number.isFinite(activationTime)
-            ? playbackStarted.time - activationTime
+          playbackStarted && activation.time !== null
+            ? playbackStarted.time - activation.time
             : null,
+        // Older records measured from VIDEO_ACTIVATED, which the browser logged only once its
+        // playback slot was ready.
+        initial_loading_reference: activation.reference,
         // These user-action delays are distinct from activation-to-startup delay.
         play_request_to_playback_delay_s: index === 0 ? playbackLatency.initial.delay_s : null,
         swipe_to_playback_delay_s:

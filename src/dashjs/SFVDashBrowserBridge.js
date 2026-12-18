@@ -24,12 +24,6 @@ export class SFVDashBrowserBridge {
     this.appendPending.clear();
     this.initialized.clear();
     this.failedAppends.clear();
-    this.onEvent({
-      time: this.now(),
-      eventType: 'VIDEO_ACTIVATED',
-      videoId,
-      triggerDecision: true
-    });
   }
   async appendCached(action) {
     const resource = { resourceType: 'media', mediaType: 'video', ...action };

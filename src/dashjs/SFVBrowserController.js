@@ -485,10 +485,13 @@ export class SFVBrowserController {
     // Session time zero is the user's app-open action, not controller construction.
     this.epochStart = this.now();
     this.started = true;
+    const time = this.time();
     this.#observe({
+      time,
       eventType: 'SESSION_STARTED',
       scheduling: structuredClone(this.config.scheduling)
     });
+    this.#videoActivated(this.playback.videoId, time);
     this.#observe({
       eventType: 'PLAY_REQUESTED',
       videoId: this.playback.videoId,
@@ -496,6 +499,13 @@ export class SFVBrowserController {
       triggerDecision: false
     });
     return this;
+  }
+  /**
+   * As in the simulator, a video is activated when the user opens it: at session start or swipe.
+   * PLAYBACK_SLOT_READY marks when the browser can append to it.
+   */
+  #videoActivated(videoId, time) {
+    this.#observe({ time, eventType: 'VIDEO_ACTIVATED', videoId, triggerDecision: false });
   }
   #tryAutomaticPlayback(videoId) {
     if (
@@ -560,7 +570,15 @@ export class SFVBrowserController {
     this.#endStall('swipe');
     this.playbacks[from] = this.playback.snapshot();
     const to = this.playlist[++this.currentVideoIndex].videoId;
-    this.#observe({ eventType: 'SWIPE', fromVideoId: from, toVideoId: to, triggerDecision: true });
+    const time = this.time();
+    this.#observe({
+      time,
+      eventType: 'SWIPE',
+      fromVideoId: from,
+      toVideoId: to,
+      triggerDecision: true
+    });
+    this.#videoActivated(to, time);
     this.#observe({
       eventType: 'PLAY_REQUESTED',
       videoId: to,
