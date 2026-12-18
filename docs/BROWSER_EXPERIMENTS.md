@@ -1,7 +1,8 @@
 # Browser experiments
 
 The browser player reads the same experiment files as the simulator, as long as they have exactly
-one session. `src/core/SFVParameters.js` defines names, units, limits and defaults once for both.
+one session. `src/core/SFVParameters.js` defines names, units, limits and defaults once for both;
+[PARAMETERS.md](PARAMETERS.md) lists them all, generated from that file.
 See `web/public/experiment-example.json` for a complete file, which also runs in the simulator:
 
 ```sh

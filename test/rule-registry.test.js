@@ -8,12 +8,19 @@ import { validateBrowserExperimentConfig } from '../src/browser/SFVBrowserExperi
 import { validateExperimentSpec } from '../src/experiment/SFVExperimentSpec.js';
 import { SFVCurrentVideoRule } from '../src/rules/SFVCurrentVideoRule.js';
 import { getRule, registerRule, ruleNames } from '../src/rules/registry.js';
+import { parameterReference } from '../scripts/generate-parameter-docs.mjs';
 
 const seen = [];
 class LookaheadRule extends SFVCurrentVideoRule {
   static parameters = {
     ...super.parameters,
-    lookaheadS: { type: 'number', min: 0, default: 4, unit: 's' },
+    lookaheadS: {
+      type: 'number',
+      min: 0,
+      default: 4,
+      unit: 's',
+      description: 'Playback time the rule looks ahead.'
+    },
     mode: { type: 'string', enum: ['safe', 'fast'], default: 'safe' },
     weights: { type: 'array' }
   };
@@ -126,4 +133,15 @@ test('registration rejects unusable rules', () => {
   );
   assert.ok(!ruleNames().includes('broken'));
   assert.throws(() => getRule('broken'), /Unknown rule broken; available: current, prefetch/);
+});
+
+test('the parameter reference lists the parameters of registered rules', async () => {
+  const markdown = await parameterReference();
+  const section = markdown.slice(markdown.indexOf('### `test-lookahead` (LookaheadRule)'));
+  assert.notEqual(section, markdown, 'rule section missing');
+  assert.match(
+    section,
+    /\| `lookaheadS` +\| `number`, ≥ 0, s +\| `4` +\| Playback time the rule looks ahead\. +\|/
+  );
+  assert.match(section, /\| `mode` +\| `string`/);
 });

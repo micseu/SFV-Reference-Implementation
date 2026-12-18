@@ -7,6 +7,7 @@ import { normalizeSchedulingConfig } from '../src/core/SFVConfig.js';
 import { PARAMETER_DEFAULTS, PARAMETERS } from '../src/core/SFVParameters.js';
 import { validateExperimentSpec } from '../src/experiment/SFVExperimentSpec.js';
 import { SFVSegmentStore } from '../src/media/SFVSegmentStore.js';
+import { PARAMETER_DOCS_PATH, parameterReference } from '../scripts/generate-parameter-docs.mjs';
 import { normalizeRetryPolicy } from '../src/request/SFVRetryPolicy.js';
 
 const readJson = name => JSON.parse(fs.readFileSync(new URL(name, import.meta.url), 'utf8'));
@@ -201,4 +202,15 @@ test('experiment JSON schema describes exactly the shared parameters', () => {
         assert.deepEqual(property.type, field.nullable ? [field.type, 'null'] : field.type, label);
     }
   }
+});
+
+test('every parameter is described and docs/PARAMETERS.md is up to date', async () => {
+  for (const [section, fields] of Object.entries(PARAMETERS))
+    for (const [name, field] of Object.entries(fields))
+      if (!field.aliasOf) assert.ok(field.description, `${section}.${name} has no description`);
+  assert.equal(
+    fs.readFileSync(PARAMETER_DOCS_PATH, 'utf8'),
+    await parameterReference(),
+    'docs/PARAMETERS.md is out of date; run npm run docs:parameters'
+  );
 });

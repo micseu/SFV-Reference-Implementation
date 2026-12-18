@@ -31,7 +31,13 @@ browser experiments. Every rule accepts the common parameters (`abr` in
 export class SFVLookaheadRule extends SFVCurrentVideoRule {
   static parameters = {
     ...super.parameters,
-    lookaheadS: { type: 'number', min: 0, default: 4, unit: 's' },
+    lookaheadS: {
+      type: 'number',
+      min: 0,
+      default: 4,
+      unit: 's',
+      description: 'Playback time the rule looks ahead.'
+    },
     mode: { type: 'string', enum: ['safe', 'fast'], default: 'safe' }
   };
 
@@ -51,6 +57,10 @@ registerRule('lookahead', SFVLookaheadRule);
 ```
 
 Unknown parameters and invalid values are then rejected, and no validator needs a change.
+
+Give every parameter a `description`, in the rule or in `src/core/SFVParameters.js`.
+After changing parameters, run `npm run docs:parameters` to regenerate
+[docs/PARAMETERS.md](docs/PARAMETERS.md); the tests fail while it is out of date.
 
 The Prettier reformat is listed in `.git-blame-ignore-revs`. To have local
 `git blame` skip it, run once per clone:

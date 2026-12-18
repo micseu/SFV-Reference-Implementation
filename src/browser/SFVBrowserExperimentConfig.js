@@ -53,18 +53,13 @@ const NETWORK = ['capacityMbps', 'capacityTrace', 'capacityGenerator', 'latencyM
 const DEFAULT_NETWORK = PARAMETER_DEFAULTS.network;
 const USER_MODEL = ['type', 'seed', 'swipeTimesS', 'watchDurationRangeS'];
 
-const RUN_HINT = ' (experiment-config.input.json of a simulator run contains the trace)';
-// Simulator parameters without a browser equivalent.
-const SIMULATOR_ONLY = {
-  'experiment.playbackTiming': 'the browser measures playback timing itself',
-  'experiment.latencyMeasurementSource': 'the browser sets it itself',
-  'experiment.transport': 'use network',
-  'experiment.rule': 'use abr.config',
-  'network.cancelTailBytes': 'cancelled requests use real HTTP',
-  'network.cancelTailMs': 'cancelled requests use real HTTP',
-  'network.capacityTracePath': `the browser cannot read files; use capacityTrace${RUN_HINT}`,
-  'userModel.tracePath': `the browser cannot read files; use swipeTimesS${RUN_HINT}`
-};
+// Sections of PARAMETERS behind the names used for errors of a flat configuration.
+const SECTION_OF = { experiment: 'session', network: 'network', userModel: 'userModel' };
+/** Why the browser player rejects a simulator parameter (`simulatorOnly` in PARAMETERS), or null. */
+function simulatorOnly(name, key) {
+  const fields = PARAMETERS[SECTION_OF[name] ?? name];
+  return fields && Object.hasOwn(fields, key) ? (fields[key].simulatorOnly ?? null) : null;
+}
 
 const isObject = value => value !== null && typeof value === 'object' && !Array.isArray(value);
 function object(value, name) {
@@ -74,7 +69,7 @@ function object(value, name) {
 function keys(value, allowed, name) {
   for (const key of Object.keys(value)) {
     if (allowed.includes(key)) continue;
-    const hint = SIMULATOR_ONLY[`${name}.${key}`];
+    const hint = simulatorOnly(name, key);
     throw new TypeError(
       `${name}.${key} is not supported${hint ? ` by the browser player; ${hint}` : ''}`
     );
@@ -196,18 +191,16 @@ function flattenExperiment(value) {
   };
   const { content = {}, network, timingDefaults, browser = {} } = spec;
   const [{ abr, config }] = spec.sessions;
-  for (const key of ['dataset', 'datasetPath'])
-    if (content[key] !== undefined)
-      reject(
-        `content.${key}`,
-        'it plays the media files; leave it out or set browser.manifestUrls'
-      );
+  for (const key of Object.keys(content)) {
+    const hint = simulatorOnly('content', key);
+    if (hint) reject(`content.${key}`, hint);
+  }
   for (const [path, parameters] of [
     ['timingDefaults', timingDefaults],
     ['sessions[0].config', config]
   ])
     for (const key of Object.keys(parameters ?? {})) {
-      const hint = SIMULATOR_ONLY[`experiment.${key}`];
+      const hint = simulatorOnly('session', key);
       if (hint) reject(`${path}.${key}`, hint);
     }
   const playlist = content.playlist ?? content.videos;
