@@ -62,18 +62,30 @@ function resolveTraceFiles(spec, baseDirectory) {
 }
 
 /** Versioned standalone experiment entry point for command-line and library callers. */
+/**
+ * Rule name and settings of each session of a validated experiment, as the runner gets them. The
+ * rule parameters come from `abr.config`, else from `config.rule`, else from `timingDefaults.rule`.
+ */
+export function experimentSessions(spec) {
+  return spec.sessions.map(session => ({
+    rule: session.abr.name,
+    config: {
+      ...(session.config ?? {}),
+      rule: structuredClone(
+        session.abr.config ?? session.config?.rule ?? spec.timingDefaults?.rule ?? {}
+      )
+    }
+  }));
+}
+
 export function runExperiment(inputSpec, outputDirectory, { sourcePath = null } = {}) {
   if (!outputDirectory) throw new TypeError('output directory is required');
   const validated = validateExperimentSpec(inputSpec);
   const baseDirectory = sourcePath ? path.dirname(path.resolve(sourcePath)) : process.cwd();
   const spec = resolveTraceFiles(validated, baseDirectory);
   const content = loadAndResolveDataset(spec, { defaultDatasetPath, baseDirectory });
-  const sessions = spec.sessions.map(session => {
-    const Rule = getRule(session.abr.name);
-    const config = {
-      ...(session.config ?? {}),
-      rule: structuredClone(session.abr.config ?? session.config?.rule ?? {})
-    };
+  const sessions = experimentSessions(spec).map(({ rule, config }) => {
+    const Rule = getRule(rule);
     return { ruleFactory: () => new Rule(), config };
   });
   const runner = new SFVSimulationRunner({

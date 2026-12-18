@@ -44,7 +44,7 @@ export function ruleParameters(name) {
   return getRule(name).parameters ?? {};
 }
 
-/** Reject parameters the rule does not know and invalid values of the rule's own parameters. */
+/** Reject parameters the rule does not know and invalid values of any of its parameters. */
 export function assertRuleConfig(name, config, path) {
   const own = ruleParameters(name);
   const common = {};
@@ -53,6 +53,14 @@ export function assertRuleConfig(name, config, path) {
     else common[key] = value;
   }
   assertKnownParameters(common, 'abr', path);
+  for (const [key, value] of Object.entries(common)) {
+    if (value === undefined) continue;
+    const field = PARAMETERS.abr[key];
+    assertParameterValue(value, field, `${path}.${key}`);
+    if (field.section)
+      for (const [nested, entry] of Object.entries(value))
+        assertParameterValue(entry, PARAMETERS[field.section][nested], `${path}.${key}.${nested}`);
+  }
 }
 
 registerRule('current', SFVCurrentVideoRule);

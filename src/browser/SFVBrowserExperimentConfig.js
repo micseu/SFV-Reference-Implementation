@@ -406,6 +406,8 @@ export function validateBrowserExperimentConfig(
     // Browser only: null means no time limit, for sessions that a person ends.
     maxTimeS: input.maxTimeS === undefined ? PARAMETER_DEFAULTS.session.maxTimeS : input.maxTimeS
   };
+  // The user model above stands for the swipe times; label them as the simulator does.
+  if (input.swipeTimesS !== undefined) config.swipeProfile = 'scripted';
   for (const name of ['sessionId', ...SESSION_LABELS]) {
     const label = input[name] ?? config[name];
     if (label === undefined) continue;

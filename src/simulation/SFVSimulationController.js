@@ -18,6 +18,13 @@ import { resolveUserInteractions, resolveCapacityGenerator } from './generators/
 import { cspFieldsEqual, normalizeCspFields } from '../core/SFVCspFields.js';
 import { SFVCapReportEmitter, buildCapReportFromSession } from '../core/SFVCapReport.js';
 
+/** Retry settings with the defaults applied; a caller in milliseconds keeps its `delayMs`. */
+function effectiveRetry(config) {
+  const retry = { ...PARAMETER_DEFAULTS.requestRetry, ...config };
+  if (config?.delayMs !== undefined && config.delayS === undefined) delete retry.delayS;
+  return retry;
+}
+
 export class SFVSimulationController {
   constructor({ dataset, rule, config = {}, transport = null, requestIdPrefix = 'r' }) {
     const scheduling = normalizeSchedulingConfig(config.scheduling);
@@ -29,12 +36,12 @@ export class SFVSimulationController {
       seed: PARAMETER_DEFAULTS.session.seed,
       playerBehavior: rule.name,
       latencyMeasurementSource: 'simulated_playback_started',
-      transport: {
-        ...PARAMETER_DEFAULTS.transport,
-        ...(config.transport ?? {})
-      },
       rule: {},
       ...config,
+      // With the defaults applied, so that the session record states the settings in effect.
+      transport: { ...PARAMETER_DEFAULTS.transport, ...(config.transport ?? {}) },
+      cache: { ...PARAMETER_DEFAULTS.cache, ...(config.cache ?? {}) },
+      requestRetry: effectiveRetry(config.requestRetry),
       scheduling
     };
 

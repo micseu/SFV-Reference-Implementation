@@ -20,6 +20,28 @@ function assertStringArray(value, name) {
     throw new TypeError(`${name} must be an array of non-empty strings`);
 }
 
+const SCALARS = new Set(['integer', 'number', 'boolean', 'string']);
+/**
+ * Check every number, boolean and string against its definition. Arrays and ranges are checked
+ * where they are used, rule parameters by the rule registry, unknown names by
+ * assertKnownParameters.
+ */
+function assertScalarValues(value, section, path) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return;
+  for (const [key, entry] of Object.entries(value)) {
+    const field = Object.hasOwn(PARAMETERS[section], key) ? PARAMETERS[section][key] : null;
+    if (!field || entry === undefined) continue;
+    const nested = section === 'experiment' ? key : `${path}.${key}`;
+    if (SCALARS.has(field.type)) assertParameter(entry, section, key, nested);
+    else if (field.section) assertScalarValues(entry, field.section, nested);
+    else if (field.items && Array.isArray(entry))
+      entry.forEach((item, i) => assertScalarValues(item, field.items, `${nested}[${i}]`));
+    else if (field.values && entry && typeof entry === 'object')
+      for (const [id, item] of Object.entries(entry))
+        assertScalarValues(item, field.values, `${nested}.${id}`);
+  }
+}
+
 /** Check `browser.httpFaults`, which change HTTP responses of the browser player's media server. */
 export function assertHttpFaults(faults, path) {
   if (!Array.isArray(faults)) throw new TypeError(`${path} must be an array`);
@@ -208,6 +230,7 @@ export function validateExperimentSpec(spec) {
     }
   }
   validateBrowserSettings(spec);
+  assertScalarValues(spec, 'experiment', 'experiment');
   // Last, so that the more specific messages above take precedence.
   assertKnownParameters(spec, 'experiment', 'experiment');
   assertKnownParameters(spec.timingDefaults?.rule, 'abr', 'timingDefaults.rule');

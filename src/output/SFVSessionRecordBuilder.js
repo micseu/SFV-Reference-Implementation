@@ -160,7 +160,12 @@ export class SFVSessionRecordBuilder {
       signaling_level: config.signalingLevel ?? 'L0',
       player_behavior: config.playerBehavior,
       swipe_profile: config.swipeProfile ?? config.userModel?.type ?? 'scripted',
-      user_model: config.userModel ? structuredClone(config.userModel) : null,
+      // Swipe times without a user model are short for a sequence model.
+      user_model: config.userModel
+        ? structuredClone(config.userModel)
+        : config.swipeTimesS !== undefined
+          ? { type: 'sequence', swipeTimesS: structuredClone(config.swipeTimesS) }
+          : null,
       resolved_swipe_times_s: config.resolvedSwipeTimesS ?? null,
       seed: config.seed,
       transport_settings: config.transport,

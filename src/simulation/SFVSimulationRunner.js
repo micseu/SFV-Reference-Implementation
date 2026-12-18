@@ -5,6 +5,19 @@ import { resolveCapacityGenerator } from './generators/SFVGenerators.js';
 
 const EPS = 1e-8;
 
+/**
+ * Settings of one session as the simulator uses them: `timingDefaults`, of which the session's
+ * own settings replace each parameter or section as a whole.
+ */
+export function sessionSettings(timingDefaults, config, index) {
+  return {
+    sessionId: config?.sessionId ?? `ue-${index}`,
+    ueId: config?.ueId ?? index,
+    ...timingDefaults,
+    ...config
+  };
+}
+
 /** One discrete-event experiment, one shared network, independent per-UE state. */
 export class SFVSimulationRunner {
   constructor({ dataset, sessions, timingDefaults = {}, network = null }) {
@@ -59,10 +72,7 @@ export class SFVSimulationRunner {
         throw new Error(`sessions[${index}].ruleFactory must be a function`);
       }
       const config = {
-        sessionId: session.config?.sessionId ?? `ue-${index}`,
-        ueId: session.config?.ueId ?? index,
-        ...this.timingDefaults,
-        ...session.config,
+        ...sessionSettings(this.timingDefaults, session.config, index),
         networkBackend: 'shared_capacity',
         transportGenerator: networkConfig.capacityGenerator
           ? structuredClone(networkConfig.capacityGenerator)
