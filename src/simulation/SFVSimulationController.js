@@ -99,7 +99,8 @@ export class SFVSimulationController {
       ? resolveUserInteractions(this.config.userModel, {
           seed: this.config.seed,
           maxSwipes: Math.max(0, this.playlist.length - 1),
-          horizonS: Math.min(this.maxTimeS, this.sessionEndTimeS) - this.sessionStartTimeS
+          horizonS: Math.min(this.maxTimeS, this.sessionEndTimeS) - this.sessionStartTimeS,
+          videoDurationsS: this.catalog.dataset.videos.map(v => v.durationS)
         })
       : (this.config.swipeTimesS ?? []);
     if (!Array.isArray(swipeTimes) || swipeTimes.some(t => !Number.isFinite(t) || t < 0)) {

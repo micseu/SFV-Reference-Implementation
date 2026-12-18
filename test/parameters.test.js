@@ -46,7 +46,8 @@ test('simulator defaults keep their published values', () => {
     fastHalfLifeS: 3,
     slowHalfLifeS: 8,
     weightFactor: 0.0015,
-    safetyFactor: 0.9
+    safetyFactor: 0.9,
+    includeTtfb: false
   });
   assert.deepEqual(PARAMETER_DEFAULTS.network, {
     capacityMbps: 8,
