@@ -233,7 +233,7 @@ export const PARAMETERS = deepFreeze({
       required: true,
       nonEmpty: true,
       description:
-        'Registered rule: `current` (B1, current video only), `prefetch` (B2, segment-count lookahead), or `seconds` (seconds-normalized active and staircase preload budgets with optional archetype presets).'
+        'Registered rule: `current` (B1, current video only), `prefetch` (B2, segment-count lookahead), or `adaptive` (seconds-normalized active and multi-video preload budgets with rate-modulated ABR).'
     },
     config: {
       type: 'object',
@@ -508,13 +508,14 @@ export const PARAMETERS = deepFreeze({
       unit: 's',
       description: 'Watch time per video of a `seeded` model, drawn uniformly from `[min, max]`.'
     },
-    fallbackVideoDurationS: {
-      type: 'number',
-      exclusiveMin: 0,
-      default: 12,
+    videoDurationsS: {
+      type: 'array',
+      itemType: 'number',
+      itemMin: 0.001,
+      nonEmpty: true,
       unit: 's',
       description:
-        'Video duration assumed by `jung_2025` and `hunt_then_watch` when clip durations are not known before playback.'
+        'Clip durations `[d_1, ...]` along the playlist used by `jung_2025` and `hunt_then_watch` (inferred from the dataset in the simulator when omitted; required in the browser player).'
     },
     resolvedTracePath: {
       type: 'string',

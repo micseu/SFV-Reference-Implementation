@@ -144,7 +144,19 @@ export function runExperiment(inputSpec, outputDirectory, { sourcePath = null } 
     arch: process.arch,
     sourceConfigHash: resolvedConfig.sourceConfigHash
   };
-  writeJson('experiment-config.input.json', spec);
+  const exportedInput = structuredClone(spec);
+  const datasetVideoDurationsS = content.dataset.videos.map(v => v.durationS);
+  const inlineExportedDurations = model => {
+    if (
+      (model?.type === 'jung_2025' || model?.type === 'hunt_then_watch') &&
+      model.videoDurationsS === undefined
+    ) {
+      model.videoDurationsS = structuredClone(datasetVideoDurationsS);
+    }
+  };
+  inlineExportedDurations(exportedInput.timingDefaults?.userModel);
+  for (const session of exportedInput.sessions) inlineExportedDurations(session.config?.userModel);
+  writeJson('experiment-config.input.json', exportedInput);
   writeJson('experiment-config.resolved.json', resolvedConfig);
   writeJson('run-metadata.json', runMetadata);
   writeJson('resolved-network-trace.json', {

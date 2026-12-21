@@ -1,10 +1,7 @@
 export { SFVCurrentVideoRule } from './rules/SFVCurrentVideoRule.js';
 export { SFVMultiVideoPrefetchRule } from './rules/SFVMultiVideoPrefetchRule.js';
-export {
-  SFVSecondsPolicyRule,
-  SFV_ARCHETYPE_PRESETS,
-  resolveArchetypeSession
-} from './rules/SFVSecondsPolicyRule.js';
+export { SFVAdaptivePrefetchRule } from './rules/SFVAdaptivePrefetchRule.js';
+export { selectAdaptiveRepresentation } from './rules/qualitySelector.js';
 export { BaseSFVRule } from './rules/helpers.js';
 export { getRule, registerRule, ruleNames } from './rules/registry.js';
 export { SFVSimulationController } from './simulation/SFVSimulationController.js';

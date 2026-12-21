@@ -1,22 +1,12 @@
 import { SFVSimulationController } from '../simulation/SFVSimulationController.js';
 import { SFVCurrentVideoRule } from '../rules/SFVCurrentVideoRule.js';
 import { SFVMultiVideoPrefetchRule } from '../rules/SFVMultiVideoPrefetchRule.js';
-import { SFVSecondsPolicyRule, SFV_ARCHETYPE_PRESETS } from '../rules/SFVSecondsPolicyRule.js';
 import { assertRuleConfig, getRule } from '../rules/registry.js';
+import { assertPlaybackTiming } from '../experiment/SFVExperimentSpec.js';
 import { SFVExternalTransport } from './SFVExternalTransport.js';
 
 const EPS = 1e-8;
 const EVENT_TYPES = new Set(['DownloadProgress', 'DownloadCompleted', 'DownloadCancelled']);
-
-function normalizePlaybackTiming(config) {
-  const pt = config?.playbackTiming;
-  if (!pt || pt.mode !== 'causal-simple') return config;
-  if (pt.appendProcessingS !== undefined || pt.appendDurationS === undefined) return config;
-  const next = structuredClone(config);
-  next.playbackTiming.appendProcessingS = next.playbackTiming.appendDurationS;
-  delete next.playbackTiming.appendDurationS;
-  return next;
-}
 
 /** Shared-time SFV sessions behind the NetworkBackend API, without FikoRE wire semantics.
  * The external harness supplies a whole NetworkStep and receives opaque network actions only after
@@ -60,44 +50,18 @@ export class SFVNetworkStepHarness {
       const rawRuleConfig = structuredClone(
         session.rule_config ?? session.abr?.config ?? session.config?.rule ?? {}
       );
-      const archetypePreset =
-        typeof rawRuleConfig.archetype === 'string'
-          ? SFV_ARCHETYPE_PRESETS[rawRuleConfig.archetype]
-          : null;
-      if (rawRuleConfig.archetype !== undefined && !archetypePreset) {
-        throw new TypeError(`Unknown archetype ${rawRuleConfig.archetype}`);
-      }
       const explicitRuleName = session.abr?.name ?? null;
-      const usesSecondsRule =
-        explicitRuleName === 'seconds' ||
-        (explicitRuleName === null &&
-          (archetypePreset !== null || rawRuleConfig.activeTargetS !== undefined));
-      const resolvedRuleName =
-        explicitRuleName ??
-        (usesSecondsRule
-          ? 'seconds'
-          : session.player_behavior === 'preload'
-            ? 'prefetch'
-            : 'current');
       const behavior =
-        session.player_behavior ??
-        archetypePreset?.playerBehavior ??
-        (resolvedRuleName === 'current' ? 'simple' : 'preload');
+        session.player_behavior ?? (explicitRuleName === 'current' ? 'simple' : 'preload');
       if (!['simple', 'preload'].includes(behavior))
         throw new TypeError('Unsupported player behavior');
+      const resolvedRuleName = explicitRuleName ?? (behavior === 'simple' ? 'current' : 'prefetch');
       const Rule = explicitRuleName
         ? getRule(explicitRuleName)
-        : usesSecondsRule
-          ? SFVSecondsPolicyRule
-          : behavior === 'simple'
-            ? SFVCurrentVideoRule
-            : SFVMultiVideoPrefetchRule;
-      if (explicitRuleName || usesSecondsRule) {
-        assertRuleConfig(resolvedRuleName, rawRuleConfig, `sessions[${index}].rule_config`);
-      }
-      const mergedScheduling = archetypePreset
-        ? { ...archetypePreset.scheduling, ...(session.config?.scheduling ?? {}) }
-        : session.config?.scheduling;
+        : behavior === 'simple'
+          ? SFVCurrentVideoRule
+          : SFVMultiVideoPrefetchRule;
+      assertRuleConfig(resolvedRuleName, rawRuleConfig, `sessions[${index}].rule_config`);
       const transport = new SFVExternalTransport({
         ue_id,
         now: () => this.time,
@@ -105,12 +69,11 @@ export class SFVNetworkStepHarness {
           if (!this.ended) this.actions.push(action);
         }
       });
-      const config = normalizePlaybackTiming({
+      const config = {
         sessionId: session.config?.sessionId ?? `${run_id}-ue${ue_id}`,
         ueId: ue_id,
         ...timingDefaults,
         ...session.config,
-        ...(mergedScheduling ? { scheduling: mergedScheduling } : {}),
         maxTimeS: duration_s,
         runId: run_id,
         condition,
@@ -126,7 +89,14 @@ export class SFVNetworkStepHarness {
         },
         networkBackend: network_backend,
         rule: rawRuleConfig
-      });
+      };
+      if (config.playbackTiming !== undefined) {
+        assertPlaybackTiming(
+          config.playbackTiming,
+          dataset.videos.map(v => v.videoId),
+          `sessions[${index}].config.playbackTiming`
+        );
+      }
       const controller = new SFVSimulationController({
         dataset,
         rule: new Rule(),

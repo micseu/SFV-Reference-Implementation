@@ -144,15 +144,18 @@ export function resolveUserInteractions(
       `userModel type must be one of ${PARAMETERS.userModel.type.enum.join(', ')}`
     );
   }
-  const fallbackDur =
-    model.fallbackVideoDurationS ?? PARAMETER_DEFAULTS.userModel.fallbackVideoDurationS;
-  if (!Number.isFinite(fallbackDur) || fallbackDur <= 0) {
-    throw new TypeError('fallbackVideoDurationS must be a positive number');
+  const suppliedDurations = model.videoDurationsS ?? videoDurationsS;
+  if (suppliedDurations !== undefined && suppliedDurations !== null) {
+    if (
+      !Array.isArray(suppliedDurations) ||
+      !suppliedDurations.length ||
+      suppliedDurations.some(dur => typeof dur !== 'number' || !Number.isFinite(dur) || dur < 0.001)
+    ) {
+      throw new TypeError(
+        'userModel.videoDurationsS must be a non-empty array of numbers >= 0.001'
+      );
+    }
   }
-  const clipDuration = index => {
-    const dur = Array.isArray(videoDurationsS) ? videoDurationsS[index] : undefined;
-    return Number.isFinite(dur) && dur > 0 ? dur : fallbackDur;
-  };
 
   if (model.type === 'seeded') {
     const range = nonNegativeRange(model.watchDurationRangeS, 'watchDurationRangeS', true);
@@ -166,6 +169,13 @@ export function resolveUserInteractions(
     }
     return times;
   }
+
+  if (!Array.isArray(suppliedDurations) || !suppliedDurations.length) {
+    throw new TypeError(
+      `userModel.type "${model.type}" requires userModel.videoDurationsS (or simulator dataset durations)`
+    );
+  }
+  const clipDuration = index => suppliedDurations[Math.min(index, suppliedDurations.length - 1)];
 
   const rng = new SFVSeededGenerator(model.seed ?? seed);
   const times = [];

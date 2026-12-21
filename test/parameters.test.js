@@ -254,6 +254,18 @@ const VIOLATIONS = {
     type: 'seeded',
     watchDurationRangeS: [-1, 1]
   }),
+  'userModel.videoDurationsS.itemType': userModel({
+    type: 'jung_2025',
+    videoDurationsS: ['6']
+  }),
+  'userModel.videoDurationsS.itemMin': userModel({
+    type: 'jung_2025',
+    videoDurationsS: [0]
+  }),
+  'userModel.videoDurationsS.nonEmpty': userModel({
+    type: 'jung_2025',
+    videoDurationsS: []
+  }),
   'playbackTiming.mode.enum': s =>
     (s.sessions[0].config.playbackTiming = { mode: 'other', ...CAUSAL_TIMING }),
   'playbackTiming.mode.required': s => (s.sessions[0].config.playbackTiming = CAUSAL_TIMING),

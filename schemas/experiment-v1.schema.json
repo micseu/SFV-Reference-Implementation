@@ -209,8 +209,8 @@
         "name": {
           "type": "string",
           "minLength": 1,
-          "description": "Registered rule: `current` (B1, current video only), `prefetch` (B2, segment-count lookahead), or `seconds` (seconds-normalized active and staircase preload budgets with optional archetype presets).",
-          "examples": ["current", "prefetch", "seconds"]
+          "description": "Registered rule: `current` (B1, current video only), `prefetch` (B2, segment-count lookahead), or `adaptive` (seconds-normalized active and multi-video preload budgets with rate-modulated ABR).",
+          "examples": ["current", "prefetch", "adaptive"]
         },
         "config": {
           "type": "object",
@@ -223,8 +223,8 @@
           "then": { "properties": { "config": { "$ref": "#/$defs/abr" } } }
         },
         {
-          "if": { "properties": { "name": { "const": "seconds" } } },
-          "then": { "properties": { "config": { "$ref": "#/$defs/rule-seconds" } } }
+          "if": { "properties": { "name": { "const": "adaptive" } } },
+          "then": { "properties": { "config": { "$ref": "#/$defs/rule-adaptive" } } }
         }
       ]
     },
@@ -535,11 +535,11 @@
           "maxItems": 2,
           "description": "Watch time per video of a `seeded` model, drawn uniformly from `[min, max]`. Unit: s."
         },
-        "fallbackVideoDurationS": {
-          "type": "number",
-          "exclusiveMinimum": 0,
-          "default": 12,
-          "description": "Video duration assumed by `jung_2025` and `hunt_then_watch` when clip durations are not known before playback. Unit: s."
+        "videoDurationsS": {
+          "type": "array",
+          "items": { "type": "number", "minimum": 0.001 },
+          "minItems": 1,
+          "description": "Clip durations `[d_1, ...]` along the playlist used by `jung_2025` and `hunt_then_watch` (inferred from the dataset in the simulator when omitted; required in the browser player). Unit: s."
         },
         "resolvedTracePath": {
           "type": "string",
@@ -724,8 +724,8 @@
         }
       }
     },
-    "rule-seconds": {
-      "title": "Parameters of seconds (SFVSecondsPolicyRule)",
+    "rule-adaptive": {
+      "title": "Parameters of adaptive (SFVAdaptivePrefetchRule)",
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -770,11 +770,7 @@
           "default": false,
           "description": "Before the first throughput measurement, choose the quality from the plan rate instead of the lowest one."
         },
-        "archetype": {
-          "enum": ["B0_Legacy", "A1_Zapper", "A2_Quality", "A3_FastStart", "A4_Eco", "A5_Balanced"],
-          "description": "Named preset in `SFV_ARCHETYPE_PRESETS` providing base defaults; explicit fields in `abr.config` override the preset."
-        },
-        "activeTargetS": {
+        "activeBufferTargetS": {
           "type": "number",
           "exclusiveMinimum": 0,
           "default": 8,
@@ -786,32 +782,27 @@
           "default": 14,
           "description": "Total media duration across upcoming videos that may be cached or in flight simultaneously. `0` disables cross-video prefetching. Unit: s."
         },
-        "preloadPerVideoS": {
-          "type": "number",
-          "exclusiveMinimum": 0,
-          "default": 4,
-          "description": "Uniform media duration preloaded per upcoming video when `staircasePreloadS` is not set. Unit: s."
-        },
-        "staircasePreloadS": {
+        "preloadHorizonS": {
           "type": "array",
-          "description": "Per-video preload horizon `[s_1, ..., s_N]` in non-negative seconds for the next `N` videos, overriding `preloadPerVideoS`. Unit: s."
+          "default": [6, 4, 2, 2],
+          "description": "Per-video preload horizon `[s_1, ..., s_N]` in non-negative seconds for the next `N` upcoming videos. Unit: s."
         },
-        "breadthFirstPrefetch": {
-          "type": "boolean",
-          "default": false,
-          "description": "Schedule segment 0 across all lookahead videos round-robin before requesting segment 1 of any upcoming video."
+        "prefetchOrder": {
+          "enum": ["depth_first", "breadth_first"],
+          "default": "depth_first",
+          "description": "`depth_first` fills each upcoming video up to its `preloadHorizonS[k]` cap before advancing; `breadth_first` schedules segment `m` across all lookahead videos before segment `m + 1`."
         },
         "gateActiveBufferS": {
           "type": "number",
           "minimum": 0,
           "default": 4,
-          "description": "Minimum playable buffer on the active video (clamped near video end) required before admitting new media prefetches. Unit: s."
+          "description": "Minimum playable buffer on the active video (clamped near clip end) required before admitting new media prefetches. Unit: s."
         },
         "preemptActiveBufferS": {
           "type": "number",
           "minimum": 0,
           "default": 2,
-          "description": "Active playable buffer threshold below which queued or active media prefetches for future videos are aborted (`0` disables preemption). Unit: s."
+          "description": "Active playable buffer threshold (clamped near clip end) below which queued or active media prefetches for future videos are aborted (`0` disables preemption). Unit: s."
         },
         "sequentialPacing": {
           "type": "boolean",
@@ -824,17 +815,25 @@
           "default": 1,
           "description": "Maximum concurrent media prefetch requests across upcoming videos when `sequentialPacing` is enabled."
         },
-        "abrLaw": {
-          "enum": ["goodput_stock", "goodput_ttfb", "quality_greedy", "bola_vmaf", "hybrid_vmaf"],
-          "default": "hybrid_vmaf",
-          "description": "Bitrate selection law: `goodput_stock` (transfer-only EWMA), `goodput_ttfb` (TTFB-aware EWMA), `quality_greedy`, `bola_vmaf`, or `hybrid_vmaf`."
+        "throughputEstimate": {
+          "enum": ["conservative", "optimistic"],
+          "default": "conservative",
+          "description": "Throughput estimate from the dual-EWMA estimator: `conservative` uses `min(fast, slow)` and `optimistic` uses `max(fast, slow)`."
         },
-        "safetyFactor": {
-          "type": "number",
-          "exclusiveMinimum": 0,
-          "maximum": 2,
-          "default": 0.85,
-          "description": "Throughput safety multiplier applied by `goodput_stock` and `goodput_ttfb` when `throughput.safetyFactor` is not explicitly set."
+        "bufferSafetyRange": {
+          "type": "array",
+          "items": { "type": "number" },
+          "minItems": 2,
+          "maxItems": 2,
+          "description": "Optional `[minFactor, maxFactor]` throughput multiplier ramped linearly across `bufferSafetyWindowS`. Without it, `throughput.safetyFactor` applies. Unit: 1."
+        },
+        "bufferSafetyWindowS": {
+          "type": "array",
+          "items": { "type": "number" },
+          "minItems": 2,
+          "maxItems": 2,
+          "default": [2, 6],
+          "description": "Active playable buffer window `[lowS, highS]` over which `bufferSafetyRange` ramps from its floor to its ceiling. Unit: s."
         },
         "prefetchScale": {
           "type": "number",
@@ -846,49 +845,25 @@
         "firstSegmentLowestRung": {
           "type": "boolean",
           "default": false,
-          "description": "Always select the lowest-bitrate representation for segment 0 of a video to minimize cold-start and uncached transition latency."
+          "description": "Always select the lowest-bitrate representation (subject to plan cap) for segment 0 of a video."
         },
         "coldStartMaxVmaf": {
           "type": "number",
           "minimum": 0,
           "maximum": 100,
-          "description": "Maximum `targetVmaf` (or `vmaf`) allowed before the first media segment completes downloading."
+          "description": "Maximum representation VMAF (or synthesized position proxy when the catalogue has no VMAF metadata) before the first throughput sample."
         },
-        "activeMaxTargetVmaf": {
+        "activeMaxVmaf": {
           "type": "number",
           "minimum": 0,
           "maximum": 100,
-          "description": "Optional `targetVmaf` ceiling for active-video media requests (e.g. data-saver)."
+          "description": "Optional VMAF ceiling for active-video media requests (using a position proxy when the catalogue lacks VMAF metadata)."
         },
-        "prefetchMaxTargetVmaf": {
+        "prefetchMaxVmaf": {
           "type": "number",
           "minimum": 0,
           "maximum": 100,
-          "description": "Optional `targetVmaf` ceiling for background prefetch requests."
-        },
-        "bolaMinS": {
-          "type": "number",
-          "minimum": 0,
-          "default": 2,
-          "description": "Lower reservoir threshold for `bola_vmaf`. Unit: s."
-        },
-        "bolaMaxS": {
-          "type": "number",
-          "exclusiveMinimum": 0,
-          "default": 8,
-          "description": "Upper buffer horizon for `bola_vmaf`. Unit: s."
-        },
-        "hybridLowS": {
-          "type": "number",
-          "minimum": 0,
-          "default": 2,
-          "description": "Active buffer threshold where `hybrid_vmaf` begins ramping above its 0.55 floor. Unit: s."
-        },
-        "hybridHighS": {
-          "type": "number",
-          "exclusiveMinimum": 0,
-          "default": 6,
-          "description": "Active buffer threshold where `hybrid_vmaf` reaches its 0.90 ceiling. Unit: s."
+          "description": "Optional VMAF ceiling for background prefetch requests (using a position proxy when the catalogue lacks VMAF metadata)."
         }
       }
     }

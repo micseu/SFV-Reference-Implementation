@@ -51,7 +51,7 @@ const TOP_LEVEL = [
 ];
 const NETWORK = ['capacityMbps', 'capacityTrace', 'capacityGenerator', 'latencyMs', 'faults'];
 const DEFAULT_NETWORK = PARAMETER_DEFAULTS.network;
-const USER_MODEL = ['type', 'seed', 'swipeTimesS', 'watchDurationRangeS', 'fallbackVideoDurationS'];
+const USER_MODEL = ['type', 'seed', 'swipeTimesS', 'watchDurationRangeS', 'videoDurationsS'];
 
 // Sections of PARAMETERS behind the names used for errors of a flat configuration.
 const SECTION_OF = { experiment: 'session', network: 'network', userModel: 'userModel' };
@@ -368,13 +368,23 @@ function validatedUserModel(input) {
       `userModel.type must be one of ${PARAMETERS.userModel.type.enum.map(v => `"${v}"`).join(', ')}`
     );
   if (model.seed !== undefined) finiteNumber(model.seed, 'userModel.seed', { integer: true });
-  if (model.fallbackVideoDurationS !== undefined)
-    assertParameter(
-      model.fallbackVideoDurationS,
-      'userModel',
-      'fallbackVideoDurationS',
-      'userModel.fallbackVideoDurationS'
+  if (model.videoDurationsS !== undefined) {
+    if (
+      !Array.isArray(model.videoDurationsS) ||
+      !model.videoDurationsS.length ||
+      model.videoDurationsS.some(
+        dur => typeof dur !== 'number' || !Number.isFinite(dur) || dur < 0.001
+      )
+    ) {
+      throw new TypeError(
+        'userModel.videoDurationsS must be a non-empty array of numbers >= 0.001'
+      );
+    }
+  } else if (model.type === 'jung_2025' || model.type === 'hunt_then_watch') {
+    throw new TypeError(
+      `userModel.videoDurationsS is required by the browser player for userModel.type "${model.type}"`
     );
+  }
   return structuredClone(model);
 }
 
