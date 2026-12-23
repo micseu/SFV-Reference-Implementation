@@ -46,7 +46,8 @@ test('simulator defaults keep their published values', () => {
     fastHalfLifeS: 3,
     slowHalfLifeS: 8,
     weightFactor: 0.0015,
-    safetyFactor: 0.9
+    safetyFactor: 0.9,
+    includeTtfb: false
   });
   assert.deepEqual(PARAMETER_DEFAULTS.network, {
     capacityMbps: 8,
@@ -252,6 +253,18 @@ const VIOLATIONS = {
   'userModel.watchDurationRangeS.itemMin': userModel({
     type: 'seeded',
     watchDurationRangeS: [-1, 1]
+  }),
+  'userModel.videoDurationsS.itemType': userModel({
+    type: 'jung_2025',
+    videoDurationsS: ['6']
+  }),
+  'userModel.videoDurationsS.itemMin': userModel({
+    type: 'jung_2025',
+    videoDurationsS: [0]
+  }),
+  'userModel.videoDurationsS.nonEmpty': userModel({
+    type: 'jung_2025',
+    videoDurationsS: []
   }),
   'playbackTiming.mode.enum': s =>
     (s.sessions[0].config.playbackTiming = { mode: 'other', ...CAUSAL_TIMING }),

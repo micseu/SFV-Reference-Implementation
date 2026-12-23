@@ -96,6 +96,57 @@ function validateBrowserSettings({ browser, content, timingDefaults, sessions })
   }
 }
 
+/** Check `playbackTiming` (`causal-simple` or `browser-platform-trace`). */
+export function assertPlaybackTiming(timing, playlist = [], path = 'playbackTiming') {
+  assertObject(timing, path);
+  if (timing.mode === 'causal-simple') {
+    const fields = [
+      'slotPreparationS',
+      'appendProcessingS',
+      'startupDelayS',
+      'recoveryDelayS',
+      'observationIntervalS'
+    ];
+    for (const field of fields) {
+      if (!isValidParameter(timing[field], 'playbackTiming', field))
+        throw new TypeError(`Invalid playbackTiming.${field}`);
+    }
+    for (const field of Object.keys(timing)) {
+      if (field !== 'mode' && !fields.includes(field))
+        throw new TypeError(`Unknown playbackTiming field ${field}`);
+    }
+    return;
+  }
+  if (timing.mode !== 'browser-platform-trace')
+    throw new TypeError('Unsupported playbackTiming mode');
+  assertObject(timing.videos, 'playbackTiming.videos');
+  for (const videoId of playlist) {
+    if (!Object.hasOwn(timing.videos, videoId))
+      throw new TypeError(`Missing playbackTiming for ${videoId}`);
+  }
+  for (const [videoId, entry] of Object.entries(timing.videos)) {
+    assertObject(entry, `playbackTiming.videos.${videoId}`);
+    for (const name of ['slotReadyAtS', 'startupDelayS', 'recoveryDelayS']) {
+      if (!isValidParameter(entry[name], 'playbackTimingVideo', name))
+        throw new TypeError(`Invalid playbackTiming.videos.${videoId}.${name}`);
+    }
+    if (
+      !Array.isArray(entry.sampleOffsetsS) ||
+      !entry.sampleOffsetsS.length ||
+      entry.sampleOffsetsS.some(
+        (time, i) =>
+          typeof time !== 'number' ||
+          !Number.isFinite(time) ||
+          time < 0 ||
+          time > 1e5 ||
+          (i > 0 && time <= entry.sampleOffsetsS[i - 1])
+      )
+    ) {
+      throw new TypeError(`Invalid playbackTiming.videos.${videoId}.sampleOffsetsS`);
+    }
+  }
+}
+
 /** One message for each `browser` setting that makes a browser run differ from a simulation. */
 export function browserOnlySettings({ browser = {} }) {
   return [
@@ -154,53 +205,11 @@ export function validateExperimentSpec(spec) {
     }
     const timing = session.config?.playbackTiming;
     if (timing !== undefined) {
-      assertObject(timing, `sessions[${index}].config.playbackTiming`);
-      if (timing.mode === 'causal-simple') {
-        const fields = [
-          'slotPreparationS',
-          'appendProcessingS',
-          'startupDelayS',
-          'recoveryDelayS',
-          'observationIntervalS'
-        ];
-        for (const field of fields) {
-          if (!isValidParameter(timing[field], 'playbackTiming', field))
-            throw new TypeError(`Invalid playbackTiming.${field}`);
-        }
-        for (const field of Object.keys(timing)) {
-          if (field !== 'mode' && !fields.includes(field))
-            throw new TypeError(`Unknown playbackTiming field ${field}`);
-        }
-      } else if (timing.mode !== 'browser-platform-trace')
-        throw new TypeError('Unsupported playbackTiming mode');
-      else {
-        assertObject(timing.videos, 'playbackTiming.videos');
-        for (const videoId of spec.content?.playlist ?? []) {
-          if (!Object.hasOwn(timing.videos, videoId))
-            throw new TypeError(`Missing playbackTiming for ${videoId}`);
-        }
-        for (const [videoId, entry] of Object.entries(timing.videos)) {
-          assertObject(entry, `playbackTiming.videos.${videoId}`);
-          for (const name of ['slotReadyAtS', 'startupDelayS', 'recoveryDelayS']) {
-            if (!isValidParameter(entry[name], 'playbackTimingVideo', name))
-              throw new TypeError(`Invalid playbackTiming.videos.${videoId}.${name}`);
-          }
-          if (
-            !Array.isArray(entry.sampleOffsetsS) ||
-            !entry.sampleOffsetsS.length ||
-            entry.sampleOffsetsS.some(
-              (time, i) =>
-                typeof time !== 'number' ||
-                !Number.isFinite(time) ||
-                time < 0 ||
-                time > 1e5 ||
-                (i > 0 && time <= entry.sampleOffsetsS[i - 1])
-            )
-          ) {
-            throw new TypeError(`Invalid playbackTiming.videos.${videoId}.sampleOffsetsS`);
-          }
-        }
-      }
+      assertPlaybackTiming(
+        timing,
+        spec.content?.playlist ?? [],
+        `sessions[${index}].config.playbackTiming`
+      );
     }
     const limit = session.config?.scheduling?.maxConcurrentRequests;
     if (limit !== undefined)

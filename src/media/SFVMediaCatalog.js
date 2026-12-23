@@ -104,6 +104,8 @@ export class SFVMediaCatalog {
               height: r.height,
               codec: r.codec,
               frameRateFps: r.frameRateFps,
+              ...(Number.isFinite(r.vmaf) ? { vmaf: r.vmaf } : {}),
+              ...(Number.isFinite(r.targetVmaf) ? { targetVmaf: r.targetVmaf } : {}),
               segments: r.segments.map(s => ({
                 index: s.index,
                 startS: s.startS,

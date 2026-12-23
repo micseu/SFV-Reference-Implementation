@@ -6,6 +6,7 @@ import {
 } from '../core/SFVParameters.js';
 import { SFVCurrentVideoRule } from './SFVCurrentVideoRule.js';
 import { SFVMultiVideoPrefetchRule } from './SFVMultiVideoPrefetchRule.js';
+import { SFVAdaptivePrefetchRule } from './SFVAdaptivePrefetchRule.js';
 
 const rules = new Map();
 
@@ -65,3 +66,4 @@ export function assertRuleConfig(name, config, path) {
 
 registerRule('current', SFVCurrentVideoRule);
 registerRule('prefetch', SFVMultiVideoPrefetchRule);
+registerRule('adaptive', SFVAdaptivePrefetchRule);

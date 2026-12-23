@@ -1,6 +1,8 @@
 import { SFVSimulationController } from '../simulation/SFVSimulationController.js';
 import { SFVCurrentVideoRule } from '../rules/SFVCurrentVideoRule.js';
 import { SFVMultiVideoPrefetchRule } from '../rules/SFVMultiVideoPrefetchRule.js';
+import { assertRuleConfig, getRule } from '../rules/registry.js';
+import { assertPlaybackTiming } from '../experiment/SFVExperimentSpec.js';
 import { SFVExternalTransport } from './SFVExternalTransport.js';
 
 const EPS = 1e-8;
@@ -45,11 +47,21 @@ export class SFVNetworkStepHarness {
       const ue_id = session.ue_id ?? session.config?.ueId ?? index;
       if (!Number.isSafeInteger(ue_id) || ue_id < 0 || this.states.has(ue_id))
         throw new TypeError('Duplicate or invalid UE');
+      const rawRuleConfig = structuredClone(
+        session.rule_config ?? session.abr?.config ?? session.config?.rule ?? {}
+      );
+      const explicitRuleName = session.abr?.name ?? null;
       const behavior =
-        session.player_behavior ?? (session.abr?.name === 'prefetch' ? 'preload' : 'simple');
+        session.player_behavior ?? (explicitRuleName === 'current' ? 'simple' : 'preload');
       if (!['simple', 'preload'].includes(behavior))
         throw new TypeError('Unsupported player behavior');
-      const Rule = behavior === 'simple' ? SFVCurrentVideoRule : SFVMultiVideoPrefetchRule;
+      const resolvedRuleName = explicitRuleName ?? (behavior === 'simple' ? 'current' : 'prefetch');
+      const Rule = explicitRuleName
+        ? getRule(explicitRuleName)
+        : behavior === 'simple'
+          ? SFVCurrentVideoRule
+          : SFVMultiVideoPrefetchRule;
+      assertRuleConfig(resolvedRuleName, rawRuleConfig, `sessions[${index}].rule_config`);
       const transport = new SFVExternalTransport({
         ue_id,
         now: () => this.time,
@@ -76,10 +88,15 @@ export class SFVNetworkStepHarness {
           network_backend
         },
         networkBackend: network_backend,
-        rule: structuredClone(
-          session.rule_config ?? session.abr?.config ?? session.config?.rule ?? {}
-        )
+        rule: rawRuleConfig
       };
+      if (config.playbackTiming !== undefined) {
+        assertPlaybackTiming(
+          config.playbackTiming,
+          dataset.videos.map(v => v.videoId),
+          `sessions[${index}].config.playbackTiming`
+        );
+      }
       const controller = new SFVSimulationController({
         dataset,
         rule: new Rule(),

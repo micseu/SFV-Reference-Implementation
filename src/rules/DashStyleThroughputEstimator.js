@@ -3,7 +3,8 @@ import { PARAMETER_DEFAULTS } from '../core/SFVParameters.js';
 /**
  * Deterministic EWMA estimator aligned with dash.js 5.2.x defaults:
  * fast/slow half-lives 3s/8s, weight=0.0015*downloadTimeMs, safety factor 0.9.
- * Samples use application bytes after first byte, mirroring dash.js dead-time latency mode.
+ * By default samples use application bytes after first byte (`includeTtfb: false`); setting
+ * `includeTtfb: true` measures turnaround from request start (`endTime - startTime`).
  */
 export class DashStyleThroughputEstimator {
   constructor(config = {}) {
@@ -14,13 +15,14 @@ export class DashStyleThroughputEstimator {
     this.state = { fastEstimate: 0, slowEstimate: 0, totalWeight: 0, samples: [] };
   }
   addCompletedRequest(req) {
-    if (
-      req.resource?.resourceType !== 'media' ||
-      !Number.isFinite(req.firstByteTime) ||
-      !Number.isFinite(req.endTime)
-    )
-      return;
-    const dtMs = Math.max((req.endTime - req.firstByteTime) * 1000, 1);
+    if (req.resource?.resourceType !== 'media' || !Number.isFinite(req.endTime)) return;
+    const startT = this.config.includeTtfb
+      ? Number.isFinite(req.startTime)
+        ? req.startTime
+        : req.firstByteTime
+      : req.firstByteTime;
+    if (!Number.isFinite(startT)) return;
+    const dtMs = Math.max((req.endTime - startT) * 1000, 1);
     const bytes = req.finalBytesDelivered ?? req.bytesDelivered ?? 0;
     if (bytes <= 0) return;
     const value = Math.round((8 * bytes) / dtMs); // kbit/s
@@ -39,6 +41,13 @@ export class DashStyleThroughputEstimator {
     const fast = this.state.fastEstimate / (1 - Math.pow(0.5, w / this.config.fastHalfLifeS));
     const slow = this.state.slowEstimate / (1 - Math.pow(0.5, w / this.config.slowHalfLifeS));
     return Math.min(fast, slow);
+  }
+  getOptimisticKbps() {
+    const w = this.state.totalWeight;
+    if (w <= 0) return NaN;
+    const fast = this.state.fastEstimate / (1 - Math.pow(0.5, w / this.config.fastHalfLifeS));
+    const slow = this.state.slowEstimate / (1 - Math.pow(0.5, w / this.config.slowHalfLifeS));
+    return Math.max(fast, slow);
   }
   getSafeKbps() {
     const x = this.getAverageKbps();

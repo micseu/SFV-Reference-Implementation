@@ -68,7 +68,9 @@ const CONTEXT = {
   userModel: name =>
     name === 'swipeTimesS' || name === 'type'
       ? { type: 'sequence', swipeTimesS: [2] }
-      : { type: 'seeded', watchDurationRangeS: [1, 2] },
+      : name === 'videoDurationsS'
+        ? { type: 'jung_2025' }
+        : { type: 'seeded', watchDurationRangeS: [1, 2] },
   httpFault: () => ({ pathIncludes: '/media/' }),
   playbackTiming: () => ({
     mode: 'browser-platform-trace',

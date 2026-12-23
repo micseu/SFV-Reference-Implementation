@@ -233,7 +233,7 @@ export const PARAMETERS = deepFreeze({
       required: true,
       nonEmpty: true,
       description:
-        'Registered rule: `current` (B1, current video only) or `prefetch` (B2, also preloads the next videos).'
+        'Registered rule: `current` (B1, current video only), `prefetch` (B2, segment-count lookahead), or `adaptive` (seconds-normalized active and multi-video preload budgets with rate-modulated ABR).'
     },
     config: {
       type: 'object',
@@ -357,6 +357,12 @@ export const PARAMETERS = deepFreeze({
       type: 'number',
       default: 0.9,
       description: 'The rule uses this share of the lower of both averages to choose the quality.'
+    },
+    includeTtfb: {
+      type: 'boolean',
+      default: false,
+      description:
+        'Measure sample download time from request start (`endTime - startTime`, including queue wait and TTFB) instead of `endTime - firstByteTime`.'
     }
   },
   session: {
@@ -477,12 +483,12 @@ export const PARAMETERS = deepFreeze({
   userModel: {
     type: {
       type: 'string',
-      enum: ['sequence', 'seeded'],
+      enum: ['sequence', 'seeded', 'jung_2025', 'hunt_then_watch'],
       required: true,
       description:
-        '`sequence` swipes at `swipeTimesS`; `seeded` draws the watch time of each video from the seed.'
+        '`sequence` swipes at `swipeTimesS`; `seeded` draws uniform watch times from `watchDurationRangeS`; `jung_2025` draws completion-share quartiles; `hunt_then_watch` alternates bursts of rapid skips with engaged watches.'
     },
-    seed: { type: 'integer', description: 'Seed of a `seeded` model. Default: session `seed`.' },
+    seed: { type: 'integer', description: 'Seed of a random user model. Default: session `seed`.' },
     swipeTimesS: {
       type: 'array',
       itemType: 'number',
@@ -501,6 +507,15 @@ export const PARAMETERS = deepFreeze({
       itemMin: 0,
       unit: 's',
       description: 'Watch time per video of a `seeded` model, drawn uniformly from `[min, max]`.'
+    },
+    videoDurationsS: {
+      type: 'array',
+      itemType: 'number',
+      itemMin: 0.001,
+      nonEmpty: true,
+      unit: 's',
+      description:
+        'Clip durations `[d_1, ...]` along the playlist used by `jung_2025` and `hunt_then_watch` (inferred from the dataset in the simulator when omitted; required in the browser player).'
     },
     resolvedTracePath: {
       type: 'string',

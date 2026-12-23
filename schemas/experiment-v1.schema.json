@@ -209,16 +209,24 @@
         "name": {
           "type": "string",
           "minLength": 1,
-          "description": "Registered rule: `current` (B1, current video only) or `prefetch` (B2, also preloads the next videos).",
-          "examples": ["current", "prefetch"]
+          "description": "Registered rule: `current` (B1, current video only), `prefetch` (B2, segment-count lookahead), or `adaptive` (seconds-normalized active and multi-video preload budgets with rate-modulated ABR).",
+          "examples": ["current", "prefetch", "adaptive"]
         },
         "config": {
           "type": "object",
           "description": "Parameters of the rule: the common ones below and those of the rule itself."
         }
       },
-      "if": { "properties": { "name": { "enum": ["current", "prefetch"] } } },
-      "then": { "properties": { "config": { "$ref": "#/$defs/abr" } } }
+      "allOf": [
+        {
+          "if": { "properties": { "name": { "enum": ["current", "prefetch"] } } },
+          "then": { "properties": { "config": { "$ref": "#/$defs/abr" } } }
+        },
+        {
+          "if": { "properties": { "name": { "const": "adaptive" } } },
+          "then": { "properties": { "config": { "$ref": "#/$defs/rule-adaptive" } } }
+        }
+      ]
     },
     "browser": {
       "title": "Browser player",
@@ -350,6 +358,11 @@
           "type": "number",
           "default": 0.9,
           "description": "The rule uses this share of the lower of both averages to choose the quality."
+        },
+        "includeTtfb": {
+          "type": "boolean",
+          "default": false,
+          "description": "Measure sample download time from request start (`endTime - startTime`, including queue wait and TTFB) instead of `endTime - firstByteTime`."
         }
       }
     },
@@ -499,12 +512,12 @@
       "additionalProperties": false,
       "properties": {
         "type": {
-          "enum": ["sequence", "seeded"],
-          "description": "`sequence` swipes at `swipeTimesS`; `seeded` draws the watch time of each video from the seed."
+          "enum": ["sequence", "seeded", "jung_2025", "hunt_then_watch"],
+          "description": "`sequence` swipes at `swipeTimesS`; `seeded` draws uniform watch times from `watchDurationRangeS`; `jung_2025` draws completion-share quartiles; `hunt_then_watch` alternates bursts of rapid skips with engaged watches."
         },
         "seed": {
           "type": "integer",
-          "description": "Seed of a `seeded` model. Default: session `seed`."
+          "description": "Seed of a random user model. Default: session `seed`."
         },
         "swipeTimesS": {
           "type": "array",
@@ -521,6 +534,12 @@
           "minItems": 2,
           "maxItems": 2,
           "description": "Watch time per video of a `seeded` model, drawn uniformly from `[min, max]`. Unit: s."
+        },
+        "videoDurationsS": {
+          "type": "array",
+          "items": { "type": "number", "minimum": 0.001 },
+          "minItems": 1,
+          "description": "Clip durations `[d_1, ...]` along the playlist used by `jung_2025` and `hunt_then_watch` (inferred from the dataset in the simulator when omitted; required in the browser player). Unit: s."
         },
         "resolvedTracePath": {
           "type": "string",
@@ -702,6 +721,149 @@
           "minimum": 0,
           "default": 1,
           "description": "Shortest time between two reports of a session. Unit: s."
+        }
+      }
+    },
+    "rule-adaptive": {
+      "title": "Parameters of adaptive (SFVAdaptivePrefetchRule)",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "activeBufferTargetSegments": {
+          "type": "integer",
+          "minimum": 1,
+          "default": 2,
+          "description": "Media segments of the current video that the rule keeps requested ahead of the playback position. Unit: segments."
+        },
+        "max_preload_segments": {
+          "type": "integer",
+          "minimum": 0,
+          "default": 6,
+          "description": "MPS: media segments of upcoming videos that may be cached or in flight at a time. `prefetch` only. Unit: segments."
+        },
+        "preload_segments_per_video": {
+          "type": "integer",
+          "minimum": 0,
+          "default": 2,
+          "description": "PSPV: media segments preloaded per upcoming video. `prefetch` only. Unit: segments."
+        },
+        "maxPreloadSegments": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Alias of max_preload_segments."
+        },
+        "preloadSegmentsPerVideo": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Alias of preload_segments_per_video."
+        },
+        "throughput": {
+          "$ref": "#/$defs/throughput",
+          "description": "Throughput estimator, as in dash.js."
+        },
+        "planSafetyFactor": {
+          "type": "number",
+          "description": "Share of the signalled plan rate (`plan_downlink_mbps`) that caps the chosen quality. Default: `throughput.safetyFactor`."
+        },
+        "usePlanOnColdStart": {
+          "type": "boolean",
+          "default": false,
+          "description": "Before the first throughput measurement, choose the quality from the plan rate instead of the lowest one."
+        },
+        "activeBufferTargetS": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "default": 8,
+          "description": "Playable media ahead of the playhead kept buffered or requested for the active video (at least one segment is always permitted). Unit: s."
+        },
+        "maxPreloadS": {
+          "type": "number",
+          "minimum": 0,
+          "default": 14,
+          "description": "Total media duration across upcoming videos that may be cached or in flight simultaneously. `0` disables cross-video prefetching. Unit: s."
+        },
+        "preloadHorizonS": {
+          "type": "array",
+          "default": [6, 4, 2, 2],
+          "description": "Per-video preload horizon `[s_1, ..., s_N]` in non-negative seconds for the next `N` upcoming videos. Unit: s."
+        },
+        "prefetchOrder": {
+          "enum": ["depth_first", "breadth_first"],
+          "default": "depth_first",
+          "description": "`depth_first` fills each upcoming video up to its `preloadHorizonS[k]` cap before advancing; `breadth_first` schedules segment `m` across all lookahead videos before segment `m + 1`."
+        },
+        "gateActiveBufferS": {
+          "type": "number",
+          "minimum": 0,
+          "default": 4,
+          "description": "Minimum playable buffer on the active video (clamped near clip end) required before admitting new media prefetches. Unit: s."
+        },
+        "preemptActiveBufferS": {
+          "type": "number",
+          "minimum": 0,
+          "default": 2,
+          "description": "Active playable buffer threshold (clamped near clip end) below which queued or active media prefetches for future videos are aborted (`0` disables preemption). Unit: s."
+        },
+        "sequentialPacing": {
+          "type": "boolean",
+          "default": true,
+          "description": "Limit scheduling to at most one active-video media request in flight and `maxPrefetchInFlight` future-video media requests."
+        },
+        "maxPrefetchInFlight": {
+          "type": "integer",
+          "minimum": 1,
+          "default": 1,
+          "description": "Maximum concurrent media prefetch requests across upcoming videos when `sequentialPacing` is enabled."
+        },
+        "throughputEstimate": {
+          "enum": ["conservative", "optimistic"],
+          "default": "conservative",
+          "description": "Throughput estimate from the dual-EWMA estimator: `conservative` uses `min(fast, slow)` and `optimistic` uses `max(fast, slow)`."
+        },
+        "bufferSafetyRange": {
+          "type": "array",
+          "items": { "type": "number" },
+          "minItems": 2,
+          "maxItems": 2,
+          "description": "Optional `[minFactor, maxFactor]` throughput multiplier ramped linearly across `bufferSafetyWindowS`. Without it, `throughput.safetyFactor` applies. Unit: 1."
+        },
+        "bufferSafetyWindowS": {
+          "type": "array",
+          "items": { "type": "number" },
+          "minItems": 2,
+          "maxItems": 2,
+          "default": [2, 6],
+          "description": "Active playable buffer window `[lowS, highS]` over which `bufferSafetyRange` ramps from its floor to its ceiling. Unit: s."
+        },
+        "prefetchScale": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "maximum": 1,
+          "default": 0.75,
+          "description": "Additional throughput budget multiplier applied to background prefetch requests."
+        },
+        "firstSegmentLowestRung": {
+          "type": "boolean",
+          "default": false,
+          "description": "Always select the lowest-bitrate representation (subject to plan cap) for segment 0 of a video."
+        },
+        "coldStartMaxVmaf": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 100,
+          "description": "Maximum representation VMAF (or synthesized position proxy when the catalogue has no VMAF metadata) before the first throughput sample."
+        },
+        "activeMaxVmaf": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 100,
+          "description": "Optional VMAF ceiling for active-video media requests (using a position proxy when the catalogue lacks VMAF metadata)."
+        },
+        "prefetchMaxVmaf": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 100,
+          "description": "Optional VMAF ceiling for background prefetch requests (using a position proxy when the catalogue lacks VMAF metadata)."
         }
       }
     }
